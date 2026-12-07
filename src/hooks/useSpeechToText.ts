@@ -1,0 +1,310 @@
+import {useCallback, useEffect, useMemo, useState} from 'react';
+import {PermissionsAndroid} from 'react-native';
+import type {SpeechCapabilities, SpeechLocale} from '../native/NativeSpeechToText';
+import {
+  SpeechToText,
+  SpeechEvents,
+  onSpeechEvent,
+  type SpeechErrorPayload,
+  type SpeechFinalResultPayload,
+  type SpeechPartialResultPayload,
+  type SpeechVolumePayload,
+} from '../native/SpeechToText';
+import type {SpeechStatus} from '../types/speech';
+
+function describeSpeechError(error: unknown): string {
+  if (typeof error === 'object' && error !== null) {
+    const candidate = error as {code?: string; message?: string};
+    switch (candidate.code) {
+      case 'PERMISSION_DENIED':
+        return 'Microphone permission is required. Grant it in Android settings, then try again.';
+      case 'SERVICE_UNAVAILABLE':
+        return 'No Android speech recognition service is installed or enabled on this device.';
+      case 'ON_DEVICE_UNAVAILABLE':
+        return 'On-device recognition is not available on this device. Turn off the on-device switch.';
+      case 'RECOGNIZER_BUSY':
+        return 'The recogniser is busy. Stop the current session first.';
+      default:
+        break;
+    }
+    if (candidate.message) {
+      return candidate.message;
+    }
+  }
+  return 'Android speech recognition could not start.';
+}
+
+async function requestMicrophonePermission(): Promise<boolean> {
+  const result = await PermissionsAndroid.request(
+    PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+    {
+      title: 'Microphone access',
+      message:
+        'Voice App records audio only while speech recognition is running, and sends it to the recogniser you selected.',
+      buttonPositive: 'Allow',
+      buttonNegative: 'Not now',
+    },
+  );
+  return result === PermissionsAndroid.RESULTS.GRANTED;
+}
+
+function chooseLanguage(
+  serviceLocales: SpeechLocale[],
+  deviceLocales: SpeechLocale[],
+  current: string,
+): string {
+  if (current) {
+    return current;
+  }
+  for (const device of deviceLocales) {
+    const match = serviceLocales.find(
+      locale => locale.tag.toLowerCase() === device.tag.toLowerCase(),
+    );
+    if (match) {
+      return match.tag;
+    }
+  }
+  const online = serviceLocales.find(locale => locale.online);
+  if (online) {
+    return online.tag;
+  }
+  if (serviceLocales.length > 0) {
+    return serviceLocales[0].tag;
+  }
+  if (deviceLocales.length > 0) {
+    return deviceLocales[0].tag;
+  }
+  return '';
+}
+
+export function useSpeechToText() {
+  const [capabilities, setCapabilities] = useState<SpeechCapabilities | null>(null);
+  const [serviceLocales, setServiceLocales] = useState<SpeechLocale[]>([]);
+  const [deviceLocales, setDeviceLocales] = useState<SpeechLocale[]>([]);
+  const [languageTag, setLanguageTag] = useState('');
+  const [manualLanguageTag, setManualLanguageTag] = useState('');
+  const [status, setStatus] = useState<SpeechStatus>('idle');
+  const [partialText, setPartialText] = useState('');
+  const [transcript, setTranscript] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [volume, setVolume] = useState(0);
+  const [partialResultsEnabled, setPartialResultsEnabled] = useState(true);
+  const [onDeviceEnabled, setOnDeviceEnabled] = useState(false);
+  const [continuous, setContinuous] = useState(false);
+  const [localesLoading, setLocalesLoading] = useState(true);
+  const [starting, setStarting] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setLocalesLoading(true);
+    try {
+      const caps = await SpeechToText.getCapabilities();
+      setCapabilities(caps);
+
+      const devices = await SpeechToText.getDeviceLocales();
+      setDeviceLocales(devices);
+
+      let supported: SpeechLocale[] = [];
+      if (caps.languagesQueryable) {
+        try {
+          supported = await SpeechToText.getSupportedLocales();
+        } catch {
+          // The service can refuse the query; the UI then falls back to
+          // device locales plus a manual BCP-47 tag.
+          supported = [];
+        }
+      }
+      setServiceLocales(supported);
+      setLanguageTag(previous => chooseLanguage(supported, devices, previous));
+    } catch (caught) {
+      setError(describeSpeechError(caught));
+    } finally {
+      setLocalesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const subscriptions = [
+      onSpeechEvent(SpeechEvents.ready, () => {
+        setError(null);
+        setStatus('listening');
+      }),
+      onSpeechEvent<SpeechVolumePayload>(SpeechEvents.volume, payload => {
+        setVolume(payload?.rms ?? 0);
+      }),
+      onSpeechEvent(SpeechEvents.speechDetected, () => {
+        setStatus('speechDetected');
+      }),
+      onSpeechEvent(SpeechEvents.endOfSpeech, () => {
+        setVolume(0);
+        setStatus('processing');
+      }),
+      onSpeechEvent<SpeechPartialResultPayload>(SpeechEvents.partialResult, payload => {
+        setPartialText(payload?.text ?? '');
+      }),
+      onSpeechEvent<SpeechFinalResultPayload>(SpeechEvents.finalResult, payload => {
+        const text = (payload?.text ?? '').trim();
+        if (text) {
+          setTranscript(previous => (previous ? `${previous} ${text}` : text));
+        }
+        setPartialText('');
+        setVolume(0);
+        setStatus('completed');
+      }),
+      onSpeechEvent(SpeechEvents.cancelled, () => {
+        // The host went to the background, or the session was dropped without
+        // a final result. The microphone is already released natively.
+        setPartialText('');
+        setVolume(0);
+        setStatus('idle');
+      }),
+      onSpeechEvent<SpeechErrorPayload>(SpeechEvents.error, payload => {
+        setPartialText('');
+        setVolume(0);
+        setStatus('error');
+        setError(payload?.message || 'Speech recognition reported an error.');
+      }),
+    ];
+
+    return () => {
+      subscriptions.forEach(subscription => subscription.remove());
+    };
+  }, []);
+
+  const effectiveLanguage = useMemo(() => {
+    if (capabilities?.languagesQueryable) {
+      return languageTag;
+    }
+    const manual = manualLanguageTag.trim();
+    if (manual) {
+      return manual;
+    }
+    return deviceLocales[0]?.tag ?? '';
+  }, [capabilities?.languagesQueryable, languageTag, manualLanguageTag, deviceLocales]);
+
+  const start = useCallback(async () => {
+    if (starting) {
+      return;
+    }
+    setStarting(true);
+    setError(null);
+    try {
+      const granted = await requestMicrophonePermission();
+      if (!granted) {
+        setStatus('error');
+        setError(
+          'Microphone permission was denied. Enable it in Android settings → Apps → Voice App → Permissions.',
+        );
+        return;
+      }
+
+      setPartialText('');
+      setStatus('listening');
+      await SpeechToText.startListening({
+        languageTag: effectiveLanguage,
+        partialResults: partialResultsEnabled,
+        preferOffline: onDeviceEnabled,
+        useOnDevice: onDeviceEnabled && Boolean(capabilities?.onDeviceAvailable),
+        continuous,
+      });
+    } catch (caught) {
+      setStatus('error');
+      setError(describeSpeechError(caught));
+    } finally {
+      setStarting(false);
+    }
+  }, [
+    capabilities?.onDeviceAvailable,
+    continuous,
+    effectiveLanguage,
+    onDeviceEnabled,
+    partialResultsEnabled,
+    starting,
+  ]);
+
+  const stop = useCallback(() => {
+    setStatus('processing');
+    SpeechToText.stopListening();
+  }, []);
+
+  const cancel = useCallback(() => {
+    SpeechToText.cancelListening();
+    setPartialText('');
+    setVolume(0);
+    setStatus('idle');
+  }, []);
+
+  const clear = useCallback(() => {
+    // Do not leave the recogniser running while the UI claims to be idle.
+    if (status === 'listening' || status === 'speechDetected') {
+      SpeechToText.cancelListening();
+    }
+    setTranscript('');
+    setPartialText('');
+    setVolume(0);
+    setStatus('idle');
+    setError(null);
+  }, [status]);
+
+  const isActive = status === 'listening' || status === 'speechDetected';
+
+  const toggle = useCallback(() => {
+    if (isActive) {
+      stop();
+    } else {
+      void start();
+    }
+  }, [isActive, start, stop]);
+
+  const downloadModel = useCallback(async () => {
+    const tag = effectiveLanguage;
+    if (!tag) {
+      setError('Select a language before downloading a model.');
+      return;
+    }
+    try {
+      await SpeechToText.downloadLanguageModel(tag);
+      await refresh();
+    } catch (caught) {
+      setError(describeSpeechError(caught));
+    }
+  }, [effectiveLanguage, refresh]);
+
+  return {
+    capabilities,
+    serviceLocales,
+    deviceLocales,
+    languages: capabilities?.languagesQueryable ? serviceLocales : deviceLocales,
+    languageTag,
+    setLanguageTag,
+    manualLanguageTag,
+    setManualLanguageTag,
+    effectiveLanguage,
+    status,
+    partialText,
+    transcript,
+    error,
+    volume,
+    isActive,
+    starting,
+    localesLoading,
+    partialResultsEnabled,
+    setPartialResultsEnabled,
+    onDeviceEnabled,
+    setOnDeviceEnabled,
+    continuous,
+    setContinuous,
+    refresh,
+    start,
+    stop,
+    cancel,
+    clear,
+    toggle,
+    downloadModel,
+  };
+}
+
+export type UseSpeechToText = ReturnType<typeof useSpeechToText>;

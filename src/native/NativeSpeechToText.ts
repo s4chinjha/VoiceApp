@@ -1,0 +1,68 @@
+/**
+ * TurboModule spec for Android speech recognition.
+ *
+ * This file is the contract between TypeScript and Kotlin. The React Native
+ * codegen reads it at build time and generates:
+ *
+ *   android/app/build/generated/source/codegen/java/com/voiceapp/specs/NativeSpeechToTextSpec.java
+ *
+ * The Kotlin class com.voiceapp.speech.SpeechToTextModule extends that
+ * generated class, so any mismatch between this file and the Kotlin module is
+ * a compile-time error rather than a runtime crash.
+ *
+ * Only plain data crosses the boundary. No Android `Intent`, `Bundle`,
+ * `Locale` or error constant is ever visible to JavaScript.
+ */
+import {TurboModuleRegistry, type TurboModule} from 'react-native';
+
+/**
+ * One recognisable language.
+ *
+ * `installed` / `downloadable` only describe *on-device* models and are only
+ * meaningful on API 33+, where Android can report them. `online` describes
+ * network recognition. A locale can be `online` only, or both.
+ */
+export type SpeechLocale = {
+  tag: string;
+  displayName: string;
+  installed: boolean;
+  downloadable: boolean;
+  online: boolean;
+};
+
+export type SpeechCapabilities = {
+  serviceAvailable: boolean;
+  onDeviceAvailable: boolean;
+  /** True when Android can enumerate languages (API 33+). */
+  languagesQueryable: boolean;
+  permissionGranted: boolean;
+  apiLevel: number;
+  /** Packages implementing android.speech.RecognitionService. */
+  services: Array<string>;
+};
+
+export type StartListeningOptions = {
+  /** BCP-47 tag, e.g. "hi-IN". Empty string means "let the engine decide". */
+  languageTag: string;
+  partialResults: boolean;
+  preferOffline: boolean;
+  useOnDevice: boolean;
+  continuous: boolean;
+};
+
+export interface Spec extends TurboModule {
+  getCapabilities(): Promise<SpeechCapabilities>;
+  /** Languages reported by the recognition service. Empty below API 33. */
+  getSupportedLocales(): Promise<Array<SpeechLocale>>;
+  /** Locales configured on the device. Used as a fallback below API 33. */
+  getDeviceLocales(): Promise<Array<SpeechLocale>>;
+  /** Android 13+: ask the service to download an on-device language model. */
+  downloadLanguageModel(languageTag: string): Promise<boolean>;
+  startListening(options: StartListeningOptions): Promise<void>;
+  /** Ask for the final result of the current utterance. */
+  stopListening(): void;
+  /** Drop the current utterance without a final result. */
+  cancelListening(): void;
+}
+
+export default TurboModuleRegistry.getEnforcing<Spec>('NativeSpeechToText');
