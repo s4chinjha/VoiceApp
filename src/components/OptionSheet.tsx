@@ -12,7 +12,6 @@ import {
 } from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors, fontSize, radius, spacing} from '../theme/theme';
-import {Chip} from './Chip';
 
 export type SheetOption = {
   value: string;
@@ -95,16 +94,14 @@ export function OptionSheet({
                 <TouchableOpacity
                   onPress={onRefresh}
                   accessibilityRole="button"
-                  accessibilityLabel="Refresh list"
-                  style={styles.headerButton}>
+                  accessibilityLabel="Refresh list">
                   <Text style={styles.headerButtonText}>Refresh</Text>
                 </TouchableOpacity>
               ) : null}
               <TouchableOpacity
                 onPress={handleClose}
                 accessibilityRole="button"
-                accessibilityLabel="Close"
-                style={styles.headerButton}>
+                accessibilityLabel="Close">
                 <Text style={styles.headerButtonText}>Close</Text>
               </TouchableOpacity>
             </View>
@@ -155,16 +152,14 @@ export function OptionSheet({
                           {item.label}
                         </Text>
                         {item.sublabel ? (
-                          <Text style={styles.rowSublabel} numberOfLines={2}>
+                          <Text style={styles.rowSublabel} numberOfLines={1}>
                             {item.sublabel}
                           </Text>
                         ) : null}
                         {item.badges && item.badges.length > 0 ? (
-                          <View style={styles.badgeRow}>
-                            {item.badges.map((badge, index) => (
-                              <Chip key={`${item.value}-${badge}-${index}`} label={badge} />
-                            ))}
-                          </View>
+                          <Text style={styles.badges} numberOfLines={2}>
+                            {item.badges.join(' · ')}
+                          </Text>
                         ) : null}
                       </View>
                       {selected ? <Text style={styles.check}>✓</Text> : null}
@@ -177,7 +172,7 @@ export function OptionSheet({
                         accessibilityRole="button"
                         accessibilityLabel={`${trailingAction.label} ${item.label}`}>
                         {trailingAction.activeValue === item.value ? (
-                          <ActivityIndicator size="small" color={colors.accent} />
+                          <ActivityIndicator size="small" color={colors.primary} />
                         ) : (
                           <Text style={styles.trailingText}>{trailingAction.label}</Text>
                         )}
@@ -205,14 +200,12 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(3, 6, 14, 0.72)',
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
   },
   sheet: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.background,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     maxHeight: '86%',
@@ -220,10 +213,10 @@ const styles = StyleSheet.create({
   },
   grabber: {
     alignSelf: 'center',
-    width: 44,
+    width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: colors.borderStrong,
+    backgroundColor: colors.border,
   },
   header: {
     flexDirection: 'row',
@@ -233,25 +226,19 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.text,
-    fontSize: fontSize.lg,
-    fontWeight: '700',
+    fontSize: fontSize.md,
+    fontWeight: '600',
     flex: 1,
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-  },
-  headerButton: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-    borderRadius: radius.sm,
-    backgroundColor: colors.surfaceRaised,
+    gap: spacing.lg,
   },
   headerButtonText: {
-    color: colors.textMuted,
+    color: colors.primary,
     fontSize: fontSize.sm,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   note: {
     color: colors.textMuted,
@@ -259,9 +246,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   search: {
-    backgroundColor: colors.surfaceSunken,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.surface,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
@@ -278,7 +263,6 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: radius.md,
   },
   rowSelected: {
     backgroundColor: colors.primarySoft,
@@ -289,43 +273,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
     paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
   },
   rowText: {
     flex: 1,
-    gap: 4,
+    gap: 2,
   },
   rowLabel: {
     color: colors.text,
     fontSize: fontSize.md,
-    fontWeight: '600',
   },
   rowSublabel: {
-    color: colors.textMuted,
-    fontSize: fontSize.sm,
-    lineHeight: 17,
+    color: colors.textDim,
+    fontSize: fontSize.xs,
   },
-  badgeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-    marginTop: 2,
+  badges: {
+    color: colors.textMuted,
+    fontSize: fontSize.xs,
   },
   check: {
     color: colors.primary,
-    fontSize: fontSize.lg,
-    fontWeight: '700',
+    fontSize: fontSize.md,
+    fontWeight: '600',
   },
   trailing: {
-    minWidth: 46,
-    alignItems: 'center',
+    minWidth: 64,
+    alignItems: 'flex-end',
     justifyContent: 'center',
     paddingVertical: spacing.sm,
   },
   trailingText: {
-    color: colors.accent,
-    fontSize: fontSize.md,
-    fontWeight: '700',
+    color: colors.primary,
+    fontSize: fontSize.sm,
+    fontWeight: '500',
   },
   state: {
     paddingVertical: spacing.xxl,

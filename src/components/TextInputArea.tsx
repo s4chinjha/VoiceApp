@@ -28,6 +28,7 @@ type Props = {
   footer?: React.ReactNode;
 };
 
+/** A plain grey input box, the same surface as the transcript. */
 export function TextInputArea({
   value,
   onChangeText,
@@ -41,21 +42,6 @@ export function TextInputArea({
 }: Props) {
   return (
     <View style={[styles.wrapper, style]}>
-      {actions.length > 0 ? (
-        <View style={styles.actionBar}>
-          {actions.map(action => (
-            <TouchableOpacity
-              key={action.label}
-              onPress={action.onPress}
-              disabled={action.disabled}
-              style={[styles.action, action.disabled && styles.actionDisabled]}
-              accessibilityRole="button">
-              <Text style={styles.actionText}>{action.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      ) : null}
-
       <TextInput
         value={value}
         onChangeText={onChangeText}
@@ -65,11 +51,24 @@ export function TextInputArea({
         multiline
         textAlignVertical="top"
         maxLength={maxLength}
-        style={[styles.input, {minHeight}, !editable && styles.readOnly]}
+        style={[styles.input, {minHeight}]}
       />
 
+      {footer}
+
       <View style={styles.footerRow}>
-        <View style={styles.footerSlot}>{footer}</View>
+        <View style={styles.actionBar}>
+          {actions.map(action => (
+            <TouchableOpacity
+              key={action.label}
+              onPress={action.onPress}
+              disabled={action.disabled}
+              accessibilityRole="button"
+              style={action.disabled && styles.actionDisabled}>
+              <Text style={styles.actionText}>{action.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
         {maxLength ? (
           <Text style={styles.counter}>
             {value.length}/{maxLength}
@@ -82,33 +81,10 @@ export function TextInputArea({
 
 const styles = StyleSheet.create({
   wrapper: {
-    backgroundColor: colors.surfaceSunken,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    gap: spacing.sm,
-  },
-  actionBar: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: spacing.sm,
-  },
-  action: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: radius.sm,
-    backgroundColor: colors.surfaceRaised,
-  },
-  actionDisabled: {
-    opacity: 0.4,
-  },
-  actionText: {
-    color: colors.textMuted,
-    fontSize: fontSize.xs,
-    fontWeight: '700',
-    letterSpacing: 0.4,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.md,
   },
   input: {
     color: colors.text,
@@ -116,16 +92,23 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     padding: 0,
   },
-  readOnly: {
-    color: colors.text,
+  actionBar: {
+    flexDirection: 'row',
+    gap: spacing.lg,
+  },
+  actionDisabled: {
+    opacity: 0.4,
+  },
+  actionText: {
+    color: colors.primary,
+    fontSize: fontSize.sm,
+    fontWeight: '500',
   },
   footerRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.sm,
-  },
-  footerSlot: {
-    flex: 1,
   },
   counter: {
     color: colors.textDim,

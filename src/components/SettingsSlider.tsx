@@ -90,14 +90,14 @@ export function SettingsSlider({
   };
 
   const ratio = max === min ? 0 : clamp((value - min) / (max - min), 0, 1);
-  const thumbSize = 22;
+  const thumbSize = 18;
   const thumbLeft = Math.max(0, Math.min(trackWidth - thumbSize, trackWidth * ratio - thumbSize / 2));
 
   return (
     <View style={[styles.wrapper, style]}>
       <View style={styles.header}>
         <Text style={[styles.label, disabled && styles.dim]}>{label}</Text>
-        <Text style={styles.value}>
+        <Text style={[styles.value, disabled && styles.dim]}>
           {formatValue ? formatValue(value) : value.toFixed(2)}
         </Text>
       </View>
@@ -151,40 +151,32 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   label: {
-    color: colors.textMuted,
-    fontSize: fontSize.sm,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  value: {
     color: colors.text,
     fontSize: fontSize.md,
-    fontWeight: '700',
+  },
+  value: {
+    color: colors.textMuted,
+    fontSize: fontSize.sm,
   },
   trackArea: {
-    height: 40,
+    height: 32,
     justifyContent: 'center',
   },
   track: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.surfaceSunken,
-    borderWidth: 1,
-    borderColor: colors.border,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.surfaceRaised,
   },
   fill: {
     position: 'absolute',
     left: 0,
-    height: 6,
-    borderRadius: 3,
+    height: 4,
+    borderRadius: 2,
     backgroundColor: colors.primary,
   },
   thumb: {
     position: 'absolute',
-    backgroundColor: colors.white,
-    borderWidth: 3,
-    borderColor: colors.primary,
+    backgroundColor: colors.primary,
   },
   hint: {
     color: colors.textDim,

@@ -29,9 +29,9 @@ export function ToggleRow({
         value={value}
         onValueChange={onValueChange}
         disabled={disabled}
-        trackColor={{false: colors.surfaceSunken, true: colors.primaryDark}}
-        thumbColor={value ? colors.primary : colors.textDim}
-        ios_backgroundColor={colors.surfaceSunken}
+        trackColor={{false: colors.surfaceRaised, true: colors.primary}}
+        thumbColor={colors.white}
+        ios_backgroundColor={colors.surfaceRaised}
       />
     </View>
   );
@@ -42,7 +42,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.md,
+    gap: spacing.lg,
     paddingVertical: spacing.sm,
   },
   textColumn: {
@@ -52,7 +52,6 @@ const styles = StyleSheet.create({
   label: {
     color: colors.text,
     fontSize: fontSize.md,
-    fontWeight: '500',
   },
   description: {
     color: colors.textMuted,

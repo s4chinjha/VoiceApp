@@ -10,8 +10,8 @@ type Props = {
 };
 
 /**
- * Common page frame: safe area + consistent horizontal padding.
- * The bottom tab bar handles the bottom inset, so we only claim top/sides.
+ * Common page frame: white background, one horizontal padding, and the same
+ * gap between every block. The tab bar owns the bottom inset.
  */
 export function Screen({children, scroll = true, contentStyle}: Props) {
   return (
@@ -40,7 +40,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: 20,
     paddingTop: spacing.lg,
     paddingBottom: spacing.xxl,
     gap: spacing.lg,

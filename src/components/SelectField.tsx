@@ -23,9 +23,8 @@ type Props = {
 };
 
 /**
- * A form row that shows the current choice and opens a searchable bottom
- * sheet. The sheet content always comes from Android, never from a hardcoded
- * list, so "no options" is a real, explainable state.
+ * A labelled field that shows the current choice and opens a searchable list.
+ * The list always comes from Android, so "no options" is a real state.
  */
 export function SelectField({
   label,
@@ -68,7 +67,7 @@ export function SelectField({
           ) : null}
         </View>
         {loading ? (
-          <ActivityIndicator size="small" color={colors.textMuted} />
+          <ActivityIndicator size="small" color={colors.textDim} />
         ) : (
           <Text style={styles.chevron}>▾</Text>
         )}
@@ -101,44 +100,39 @@ const styles = StyleSheet.create({
   label: {
     color: colors.textMuted,
     fontSize: fontSize.sm,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
   },
   field: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    backgroundColor: colors.surfaceSunken,
+    backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
-    minHeight: 52,
+    minHeight: 48,
   },
   disabled: {
     opacity: 0.45,
   },
   fieldText: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
   value: {
     color: colors.text,
     fontSize: fontSize.md,
-    fontWeight: '600',
   },
   placeholder: {
     color: colors.textDim,
-    fontWeight: '400',
   },
   sublabel: {
-    color: colors.textMuted,
-    fontSize: fontSize.sm,
+    color: colors.textDim,
+    fontSize: fontSize.xs,
   },
   chevron: {
-    color: colors.textMuted,
-    fontSize: fontSize.md,
+    color: colors.textDim,
+    fontSize: fontSize.sm,
   },
 });

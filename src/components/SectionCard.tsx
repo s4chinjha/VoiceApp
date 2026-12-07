@@ -1,6 +1,6 @@
 import React from 'react';
 import {StyleSheet, Text, View, type ViewStyle} from 'react-native';
-import {colors, fontSize, radius, spacing} from '../theme/theme';
+import {colors, fontSize, spacing} from '../theme/theme';
 
 type Props = {
   title?: string;
@@ -8,19 +8,15 @@ type Props = {
   children: React.ReactNode;
   right?: React.ReactNode;
   style?: ViewStyle;
-  tone?: 'default' | 'sunken';
 };
 
-export function SectionCard({
-  title,
-  subtitle,
-  children,
-  right,
-  style,
-  tone = 'default',
-}: Props) {
+/**
+ * A titled group. No card, no border, no background: the heading and the gap
+ * are enough to separate one block of controls from the next.
+ */
+export function SectionCard({title, subtitle, children, right, style}: Props) {
   return (
-    <View style={[styles.card, tone === 'sunken' && styles.sunken, style]}>
+    <View style={[styles.section, style]}>
       {title ? (
         <View style={styles.header}>
           <View style={styles.headerText}>
@@ -30,26 +26,18 @@ export function SectionCard({
           {right}
         </View>
       ) : null}
-      {children}
+      <View style={styles.body}>{children}</View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
+  section: {
     gap: spacing.md,
-  },
-  sunken: {
-    backgroundColor: colors.surfaceSunken,
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
   },
@@ -59,12 +47,15 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.text,
-    fontSize: fontSize.lg,
-    fontWeight: '700',
+    fontSize: fontSize.md,
+    fontWeight: '600',
   },
   subtitle: {
     color: colors.textMuted,
     fontSize: fontSize.sm,
     lineHeight: 18,
+  },
+  body: {
+    gap: spacing.md,
   },
 });

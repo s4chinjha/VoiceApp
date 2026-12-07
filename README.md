@@ -101,7 +101,6 @@ VoiceApp/
 │   │   ├── useSpeechToText.ts      # speech state machine
 │   │   └── useTextToSpeech.ts      # TTS state machine
 │   ├── screens/
-│   │   ├── HomeScreen.tsx
 │   │   ├── SpeechToTextScreen.tsx
 │   │   └── TextToSpeechScreen.tsx
 │   ├── navigation/
@@ -111,10 +110,8 @@ VoiceApp/
 │   │   ├── Screen.tsx              # safe-area scroll frame
 │   │   ├── Button.tsx
 │   │   ├── StatusPill.tsx
-│   │   ├── Chip.tsx
 │   │   ├── ToggleRow.tsx
-│   │   ├── SectionCard.tsx
-│   │   ├── FeatureCard.tsx
+│   │   ├── SectionCard.tsx         # plain titled group, no card styling
 │   │   ├── OptionSheet.tsx         # searchable bottom sheet
 │   │   ├── SelectField.tsx
 │   │   ├── LanguageSelector.tsx
@@ -122,7 +119,6 @@ VoiceApp/
 │   │   ├── SettingsSlider.tsx      # PanResponder slider, no dependency
 │   │   ├── MicrophoneButton.tsx
 │   │   ├── TextInputArea.tsx
-│   │   ├── SpeechControls.tsx
 │   │   ├── ErrorBanner.tsx
 │   │   └── ProgressBar.tsx
 │   ├── types/

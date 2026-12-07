@@ -21,6 +21,10 @@ type Props = {
   leading?: string;
 };
 
+/**
+ * Four flat variants. Primary is the one action worth colour; everything else
+ * is grey or plain text so a screen never looks busy.
+ */
 export function Button({
   label,
   onPress,
@@ -38,7 +42,7 @@ export function Button({
       style={[styles.base, styles[variant], isDisabled && styles.disabled, style]}
       onPress={onPress}
       disabled={isDisabled}
-      activeOpacity={0.8}>
+      activeOpacity={0.7}>
       {loading ? (
         <ActivityIndicator size="small" color={variant === 'primary' ? colors.white : colors.text} />
       ) : (
@@ -52,41 +56,39 @@ export function Button({
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 46,
-    paddingHorizontal: spacing.lg,
+    minHeight: 44,
+    paddingHorizontal: spacing.xl,
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
   },
   primary: {
     backgroundColor: colors.primary,
-    borderColor: colors.primary,
   },
   secondary: {
     backgroundColor: colors.surfaceRaised,
-    borderColor: colors.borderStrong,
   },
   ghost: {
     backgroundColor: 'transparent',
-    borderColor: colors.border,
+    minHeight: 36,
+    paddingHorizontal: spacing.sm,
   },
   danger: {
-    backgroundColor: colors.dangerSoft,
-    borderColor: 'rgba(255, 107, 122, 0.5)',
+    backgroundColor: 'transparent',
+    minHeight: 36,
+    paddingHorizontal: spacing.sm,
   },
   disabled: {
     opacity: 0.4,
   },
   label: {
     fontSize: fontSize.md,
-    fontWeight: '600',
   },
 });
 
 const labelStyles = StyleSheet.create({
-  primary: {color: colors.white},
+  primary: {color: colors.white, fontWeight: '600'},
   secondary: {color: colors.text},
-  ghost: {color: colors.textMuted},
-  danger: {color: colors.danger},
+  ghost: {color: colors.primary, fontWeight: '500'},
+  danger: {color: colors.danger, fontWeight: '500'},
 });
