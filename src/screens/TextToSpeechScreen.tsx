@@ -196,16 +196,6 @@ export function TextToSpeechScreen() {
       </View>
 
       {tts.speaking ? <ProgressBar value={tts.progress} /> : null}
-
-      <Text style={styles.hint}>
-        Android's TextToSpeech API has no pause or resume. Stop ends the utterance;
-        speak again to continue. Word progress only appears when the engine reports
-        it.
-      </Text>
-      <Text style={styles.hint}>
-        Android does not expose voice gender or a guaranteed accent, so only the
-        engine's own name, locale, quality and network requirement are shown.
-      </Text>
     </Screen>
   );
 }

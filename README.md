@@ -110,7 +110,6 @@ VoiceApp/
 │   │   ├── Screen.tsx              # safe-area scroll frame
 │   │   ├── Button.tsx
 │   │   ├── StatusPill.tsx
-│   │   ├── ToggleRow.tsx
 │   │   ├── SectionCard.tsx         # plain titled group, no card styling
 │   │   ├── OptionSheet.tsx         # searchable bottom sheet
 │   │   ├── SelectField.tsx
@@ -219,10 +218,10 @@ On Android 13 (API 33) and newer, `getSupportedLocales()` calls
 - `onlineLanguages` → network recognition.
 
 On Android 12 and older there is no public API to list recogniser languages. The
-app returns the device locales (`LocaleList.getDefault()`) and lets you type a
-BCP-47 tag such as `hi-IN`. The tag is sent as a hint; the recogniser decides what
-it actually supports and returns the script it actually produces (for example
-Devanagari for Hindi).
+screen does not show a language picker: the app sends the device's first locale as
+a hint, and the recogniser decides what it actually supports and returns the script
+it actually produces (for example Devanagari for Hindi). The native module still
+exposes `getDeviceLocales()` and `getSupportedLocales()` for a future screen.
 
 ### Text-to-speech engines, languages and voices
 
@@ -324,8 +323,10 @@ cd android
 - Provides copy and clear actions.
 - Explains missing service, missing permission and recogniser errors.
 - Shows an RMS volume bar while listening.
-- Supports partial results, on-device recognition and an emulated continuous mode.
-- Downloads an on-device language model on Android 13+ when the device supports it.
+
+The screen deliberately has no language picker and no settings block. The module
+still accepts a language tag and the on-device, partial-result and continuous
+flags; they use their defaults until a screen exposes them again.
 
 ### Text to Speech
 
@@ -345,17 +346,17 @@ These are Android platform limits, not unfinished UI:
 1. **Recognition quality and script are engine-defined.** The app displays exactly
    what `SpeechRecognizer` returns. Punctuation, capitalisation and script are not
    normalised.
-2. **Languages cannot be enumerated below Android 13.** The app falls back to device
-   locales and a manual BCP-47 tag.
-3. **On-device language models are engine-managed.** Downloading is available only on
-   API 33+ with an on-device recogniser and the service decides whether to honour it.
+2. **Languages cannot be enumerated below Android 13.** The screen sends the
+   device's first locale as a hint; there is no picker on the current UI.
+3. **On-device language models are engine-managed.** The native module can request
+   a model download on API 33+, but the current screen does not expose that action.
 4. **Continuous listening is emulated.** `SpeechRecognizer` has no continuous mode,
-   so the manager restarts after each utterance. There is a short gap between
-   sessions, and it stops after repeated failures.
+   so the manager restarts after each utterance. The module supports it, but the
+   current screen starts one session per tap.
 5. **TTS pause/resume does not exist.** `TextToSpeech` can stop, but it cannot pause
-   and resume an utterance. The UI offers Stop and explains this.
-6. **Voice gender is not exposed.** Only name, locale, quality, latency, network
-   requirement and installed state are shown.
+   and resume an utterance. The UI offers Stop only.
+6. **Voice gender is not exposed.** The voice list shows name, locale, quality,
+   latency, network requirement and installed state; no gender is invented.
 7. **"Supported" and "installed" are different.** An engine can support a locale
    while its voice data is missing; the UI says so and points to Android's TTS
    settings.
@@ -407,11 +408,16 @@ use a system image with Google Play services and sign in. Verify:
 adb shell pm list packages | grep -i speech
 ```
 
+**Recognition uses the wrong language**
+
+The screen has no language picker, so it sends the device's first locale. Change the
+device language in Android settings, or expose the language field in
+`SpeechToTextScreen` again — the hook and the native module already support it.
+
 **The language list is empty**
 
-On Android 13+, the service may refuse `checkRecognitionSupport()`. Pull down to
-refresh the list, or use a device locale. On Android 12 and older this is expected;
-type a BCP-47 tag manually.
+On Android 13+, the service may refuse `checkRecognitionSupport()`. The current
+screen does not display the list; it falls back to the device locale.
 
 **No TTS engines appear**
 
