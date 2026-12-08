@@ -68,6 +68,11 @@ class SpeechRecognizerManager(
     private var continuous: Boolean = false
     private var useOnDevice: Boolean = false
     private var preferOffline: Boolean = false
+    private var languageDetection: Boolean = false
+    private var detectionAllowedLanguages: List<String> = emptyList()
+    // Reported by onLanguageDetection() on Android 14+, kept until the final
+    // result for the same utterance is emitted.
+    private var detectedLanguage: String? = null
 
     private var userStopped: Boolean = true
     private var consecutiveFailures: Int = 0
@@ -247,10 +252,14 @@ class SpeechRecognizerManager(
             }
 
             requestedLanguageTag = options.stringOrEmpty("languageTag")
+            detectedLanguage = null
             wantPartialResults = options.booleanOrDefault("partialResults", true)
             continuous = options.booleanOrDefault("continuous", false)
             preferOffline = options.booleanOrDefault("preferOffline", false)
             useOnDevice = options.booleanOrDefault("useOnDevice", false)
+            languageDetection = options.booleanOrDefault("languageDetection", false)
+            detectionAllowedLanguages =
+                options.stringList("languageDetectionAllowedLanguages")
 
             if (useOnDevice && !isOnDeviceAvailable()) {
                 promise.reject(
@@ -303,6 +312,7 @@ class SpeechRecognizerManager(
         onMain {
             userStopped = true
             continuous = false
+            detectedLanguage = null
             cancelScheduledRestart()
             val current = recognizer
             listening = false
@@ -336,6 +346,8 @@ class SpeechRecognizerManager(
 
     private fun startSession(): Boolean {
         destroyRecognizer()
+        // A new utterance may be in another language.
+        detectedLanguage = null
 
         val engine = try {
             if (useOnDevice && isOnDeviceAvailable()) {
@@ -452,6 +464,17 @@ class SpeechRecognizerManager(
             handleResults(results)
         }
 
+        /**
+         * Android 14+ only, and only when detection was requested. The tag is
+         * not part of the results bundle, so it has to be captured here.
+         */
+        override fun onLanguageDetection(results: Bundle) {
+            val tag = results.getString(SpeechRecognizer.DETECTED_LANGUAGE)
+            if (!tag.isNullOrBlank()) {
+                detectedLanguage = tag
+            }
+        }
+
         override fun onPartialResults(partialResults: Bundle?) {
             if (!wantPartialResults) {
                 return
@@ -483,12 +506,6 @@ class SpeechRecognizerManager(
             ?.firstOrNull()
             ?.toDouble()
             ?: 0.0
-
-        val detectedLanguage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            results?.getString(SpeechRecognizer.DETECTED_LANGUAGE)
-        } else {
-            null
-        }
 
         val map = Arguments.createMap()
         map.putString("text", text)
@@ -547,6 +564,32 @@ class SpeechRecognizerManager(
         }
         if (preferOffline) {
             intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        }
+        if (
+            languageDetection &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        ) {
+            // The service decides which of the allowed languages was spoken and
+            // reports it through RecognitionListener.onLanguageDetection().
+            intent.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+            if (detectionAllowedLanguages.isNotEmpty()) {
+                intent.putStringArrayListExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,
+                    ArrayList(detectionAllowedLanguages),
+                )
+            }
+            // Detection alone only labels the audio; switching makes the
+            // recogniser actually follow the language the user switched to.
+            intent.putExtra(
+                RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,
+                RecognizerIntent.LANGUAGE_SWITCH_BALANCED,
+            )
+            if (detectionAllowedLanguages.isNotEmpty()) {
+                intent.putStringArrayListExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
+                    ArrayList(detectionAllowedLanguages),
+                )
+            }
         }
         return intent
     }
@@ -673,6 +716,18 @@ class SpeechRecognizerManager(
 
     private fun ReadableMap.booleanOrDefault(key: String, fallback: Boolean): Boolean =
         if (hasKey(key) && !isNull(key)) getBoolean(key) else fallback
+
+    private fun ReadableMap.stringList(key: String): List<String> {
+        if (!hasKey(key) || isNull(key)) {
+            return emptyList()
+        }
+        val array = getArray(key) ?: return emptyList()
+        return (0 until array.size())
+            .mapNotNull { index ->
+                if (array.isNull(index)) null else array.getString(index)
+            }
+            .filter { it.isNotBlank() }
+    }
 
     /** LocaleList without pulling in androidx or an API-level branch. */
     private object LocaleListCompat {

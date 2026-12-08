@@ -4,7 +4,8 @@ A single Go service that turns a sentence into a Gemini reply. The phone never
 holds the API key; it only knows this server's address.
 
 Step 1 of the voice loop: `POST /chat` with `{"text":"..."}` and get back
-`{"reply":"..."}`.
+`{"reply":"..."}`. An optional `language` field (a BCP-47 tag such as `hi-IN`)
+tells the model which language the user spoke.
 
 ## Requirements
 
@@ -56,7 +57,25 @@ Expected:
 {"reply":"Hello there!"}
 ```
 
-Unit tests, no key and no network:
+With a language hint, the reply should stay in that language:
+
+```bash
+curl -s http://localhost:8080/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"भारत की राजधानी क्या है?","language":"hi-IN"}'
+```
+
+```json
+{"reply":"भारत की राजधानी नई दिल्ली है।"}
+```
+
+`language` is optional and at most 35 characters (the longest BCP-47 tag). An
+unknown or missing tag adds no language line to the system prompt, so the model
+simply matches the text. The prompt also asks for short, plain sentences because
+the answer is read aloud.
+
+Unit tests, no key and no network (12 tests: handler, request validation,
+language forwarding and prompt text):
 
 ```bash
 cd backend

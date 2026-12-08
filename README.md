@@ -20,23 +20,25 @@ Verified on this machine:
   `NativeSpeechToTextSpec.java` and `NativeTextToSpeechSpec.java` successfully.
 - `tsc --noEmit` passed with zero errors, using the real React Navigation 7.5.3 /
   7.22.1 type declarations.
-- The unit tests passed (`22 passed`): the pure utility modules, the chat client
-  (with `fetch` mocked), the utterance joiner and the silence decision. No network
-  is used by the tests.
-- The Go backend built, its 7 tests passed, and live `POST /chat` calls returned
+- The unit tests passed (`46 passed`): the pure utility modules, the chat client
+  (with `fetch` mocked), the utterance joiner, the silence decision and the
+  language helpers. No network is used by the tests.
+- The Go backend built, its 12 tests passed, and live `POST /chat` calls returned
   English and Hindi replies from Gemini using `gemini-3.5-flash-lite`.
 - The Android JavaScript bundle built with Metro.
 - The Kotlin speech/TTS managers, modules and packages compiled with Kotlin 2.2.0
   against the real generated specs, the React Native 0.88.1 `react-android` AAR and
   the Android 36 `android.jar`.
+- `./gradlew :app:compileDebugKotlin` passed after the language-detection changes
+  (`BUILD SUCCESSFUL`, 47 tasks).
 - `MainApplication.kt` compiled against React Native 0.88.1 plus stubs for the two
   classes the React Native Gradle Plugin generates at build time
   (`ReactNativeApplicationEntryPoint`, `PackageList`).
 
 Not performed:
 
-- No Gradle build, APK, Android Studio build, emulator run or physical-device run
-  was performed while writing this project.
+- No APK with the current changes was assembled, installed or run. Only the Kotlin
+  compile task was executed; no emulator or physical-device run happened.
 - No speech or TTS behaviour was observed at runtime. Runtime accuracy depends on
   the recognition service and TTS engine installed on the device.
 - The voice loop (microphone → backend → spoken reply) has not been run end to end on
@@ -147,6 +149,7 @@ VoiceApp/
 │   │   ├── OptionSheet.tsx         # searchable bottom sheet
 │   │   ├── SelectField.tsx
 │   │   ├── LanguageSelector.tsx
+│   │   ├── LanguageChips.tsx       # Auto / English / हिन्दी row
 │   │   ├── VoiceSelector.tsx
 │   │   ├── SettingsSlider.tsx      # PanResponder slider, no dependency
 │   │   ├── MicrophoneButton.tsx
@@ -161,6 +164,7 @@ VoiceApp/
 │   │   ├── numbers.ts              # clamp / step / ratio
 │   │   ├── text.ts                 # utterance joining / long-text chunking
 │   │   ├── silence.ts              # wait / finalise / send after silence
+│   │   ├── language.ts             # mode, detection and voice-language rules
 │   │   └── clipboard.ts            # RN Clipboard wrapper
 │   └── theme/
 │       └── theme.ts                # colors, spacing, radii, font sizes
@@ -217,8 +221,8 @@ The assistant turn runs above those layers:
 
 ```
 tap mic → continuous SpeechRecognizer → text accumulates
-        → 2 s of silence → POST /chat (Go backend) → Gemini reply
-        → TextToSpeech → spoken reply → listening resumes
+        → 2 s of silence → POST /chat (Go backend, with language) → Gemini reply
+        → TextToSpeech in the spoken language → spoken reply → listening resumes
 ```
 
 `useVoiceAssistant` owns the turn. It starts the recogniser in continuous mode,
@@ -229,6 +233,15 @@ released before the reply is spoken, and listening starts again when the engine
 reports that playback finished. Stop ends the loop, aborts the request, stops
 playback, or finalises and sends what was heard. Only one request is kept; a new
 turn cancels the previous one.
+
+The language is handled in three places. On Android 14+ the `Auto` mode enables
+`RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION` and `EXTRA_ENABLE_LANGUAGE_SWITCH`
+(balanced) with Hindi and English as the allowed languages. The service reports
+`SpeechRecognizer.DETECTED_LANGUAGE` through `RecognitionListener.onLanguageDetection`;
+the manager keeps that tag and attaches it to the final result. Below Android 14 the
+chip row offers English and Hindi and the chosen tag is sent directly. Either way the
+language of the last final result is sent to the backend as `language`, and the TTS
+engine is switched to that language before the reply is spoken.
 
 React Native 0.82 and newer are New Architecture only. The native modules are
 therefore real TurboModules:
@@ -368,6 +381,8 @@ cd android
 
 ### Assistant
 
+- Offers `Auto` (Android 14+), `English` and `हिन्दी` chips; the choice applies to
+  recognition, the backend reply and the spoken voice.
 - Starts `SpeechRecognizer` in continuous mode and keeps it open across
   utterances.
 - Shows partial text while speaking and appends finals to the transcript.
@@ -385,9 +400,9 @@ cd android
 - Explains missing service, missing permission, recogniser errors and backend
   failures.
 
-The screen deliberately has no language picker and no settings block. The module
-still accepts a language tag and the on-device and partial-result flags; they use
-their defaults until a screen exposes them again.
+The language row is the only setting on this screen. On-device recognition and
+partial results keep their defaults; the module still accepts those flags if a
+later screen exposes them.
 
 ### Text to Speech
 
@@ -407,8 +422,10 @@ These are Android platform limits, not unfinished UI:
 1. **Recognition quality and script are engine-defined.** The app displays exactly
    what `SpeechRecognizer` returns. Punctuation, capitalisation and script are not
    normalised.
-2. **Languages cannot be enumerated below Android 13.** The screen sends the
-   device's first locale as a hint; there is no picker on the current UI.
+2. **Language detection needs Android 14.** `Auto` is only offered there. Below
+   Android 14 the app shows an English/Hindi toggle and sends the chosen tag. A
+   recogniser that ignores the detection extras falls back to the tag it was
+   given.
 3. **On-device language models are engine-managed.** The native module can request
    a model download on API 33+, but the current screen does not expose that action.
 4. **Continuous listening is emulated.** `SpeechRecognizer` has no continuous mode,
@@ -430,10 +447,13 @@ These are Android platform limits, not unfinished UI:
 11. **The silence delay is fixed at 2 seconds.** It is not configurable yet, and a
     long pause in the middle of a sentence sends the first half. A recognition error
     ends the hands-free loop rather than restarting it automatically.
-12. **The reply is spoken in the engine's current language.** On an English device a
-    Hindi reply may be read by an English voice, or skipped. Language detection and
-    automatic voice switching come later.
-13. **No always-on wake word.** The current app only listens after the user taps the
+12. **The reply voice depends on the installed TTS data.** The app switches the
+    engine to the spoken language, but if that voice is not installed the reply is
+    read with the previous voice. The error is not fatal; the loop continues.
+13. **The model chooses the reply language.** The prompt asks it to match the user
+    and the detected tag is a hint, so a mixed Hindi/English sentence can come back
+    mixed. That is intended for Hinglish, but it is not a translation service.
+14. **No always-on wake word.** The current app only listens after the user taps the
     microphone. The extension point is documented below.
 
 ## Future wake-word component
@@ -478,14 +498,26 @@ adb shell pm list packages | grep -i speech
 
 **Recognition uses the wrong language**
 
-The screen has no language picker, so it sends the device's first locale. Change the
-device language in Android settings, or expose the language field in
-`SpeechToTextScreen` again — the hook and the native module already support it.
+Pick English or हिन्दी in the chip row, or use `Auto` on Android 14+. `Auto` starts
+from the device language and lets the recogniser switch between Hindi and English.
+Some services ignore the detection extras and keep the starting tag, so a Hindi
+sentence can be transcribed as English. The chosen chip is the fallback.
+
+**`Auto` is missing from the chip row**
+
+The device is below Android 14 (API 34), where `SpeechRecognizer` cannot report the
+spoken language. The English and Hindi chips then send their tag directly.
+
+**The reply is in the wrong language**
+
+The backend asks Gemini to match the user's language and sends the detected tag as
+a hint. Check the backend log to see the request; a very short or mixed sentence can
+be classified differently by the model and the recogniser.
 
 **The language list is empty**
 
-On Android 13+, the service may refuse `checkRecognitionSupport()`. The current
-screen does not display the list; it falls back to the device locale.
+On Android 13+, the service may refuse `checkRecognitionSupport()`. The screen does
+not display the list; detection then runs without the supported-language filter.
 
 **No TTS engines appear**
 
@@ -516,6 +548,12 @@ backend answers `503 high demand` from Gemini as an error message.
 The TTS engine may be missing its voice data, or the reply language is not supported
 by the selected voice. Open the Text to Speech tab and check that the engine speaks.
 Also check that the media volume is up.
+
+**A Hindi reply is read by an English voice**
+
+The engine has no Hindi voice installed, so the language switch failed and the
+previous voice was kept. Install the Hindi voice data in Android's text-to-speech
+settings (Google Text-to-Speech → Install voice data → हिन्दी).
 
 **It sends before I finish talking**
 

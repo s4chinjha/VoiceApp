@@ -48,6 +48,17 @@ export type StartListeningOptions = {
   preferOffline: boolean;
   useOnDevice: boolean;
   continuous: boolean;
+  /**
+   * Ask the recogniser to identify the spoken language itself and, where the
+   * service supports it, follow a switch between the allowed languages
+   * (Android 14+). Ignored on older versions, which always return `languageTag`.
+   */
+  languageDetection: boolean;
+  /**
+   * Languages detection may choose from. Empty means no restriction. Only
+   * meaningful together with `languageDetection`.
+   */
+  languageDetectionAllowedLanguages: Array<string>;
 };
 
 export interface Spec extends TurboModule {

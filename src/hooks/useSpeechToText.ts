@@ -91,6 +91,17 @@ export type SpeechActivity =
   | {type: 'cancelled'}
   | {type: 'error'; code: string; message: string};
 
+/**
+ * Per-session overrides. The assistant passes its language choice here, so a
+ * mode change does not have to mutate the picker state inside this hook.
+ */
+export type SpeechStartOptions = {
+  continuous?: boolean;
+  languageTag?: string;
+  languageDetection?: boolean;
+  languageDetectionAllowedLanguages?: string[];
+};
+
 type UseSpeechToTextOptions = {
   /**
    * Called for every recogniser event. Kept in a ref so the native listeners
@@ -232,7 +243,7 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
     return deviceLocales[0]?.tag ?? '';
   }, [capabilities?.languagesQueryable, languageTag, manualLanguageTag, deviceLocales]);
 
-  const start = useCallback(async (startOptions: {continuous?: boolean} = {}) => {
+  const start = useCallback(async (startOptions: SpeechStartOptions = {}) => {
     if (starting) {
       return;
     }
@@ -251,11 +262,14 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
       setPartialText('');
       setStatus('listening');
       await SpeechToText.startListening({
-        languageTag: effectiveLanguage,
+        languageTag: startOptions.languageTag ?? effectiveLanguage,
         partialResults: partialResultsEnabled,
         preferOffline: onDeviceEnabled,
         useOnDevice: onDeviceEnabled && Boolean(capabilities?.onDeviceAvailable),
         continuous: startOptions.continuous ?? continuous,
+        languageDetection: startOptions.languageDetection ?? false,
+        languageDetectionAllowedLanguages:
+          startOptions.languageDetectionAllowedLanguages ?? [],
       });
     } catch (caught) {
       setStatus('error');

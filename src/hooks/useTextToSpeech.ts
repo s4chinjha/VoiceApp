@@ -98,38 +98,48 @@ export function useTextToSpeech() {
     totalCharsRef.current = 0;
   }, []);
 
-  const applyLanguage = useCallback(async (tag: string) => {
-    const result = await TextToSpeech.setLanguage(tag);
-    if (!result.success) {
-      setError(languageFailure(result.code));
-      return;
-    }
-
-    const activeTag = result.languageTag || tag;
-    setLanguageTag(activeTag);
-    setVoicesLoading(true);
-    try {
-      const list = await TextToSpeech.getVoices(activeTag);
-      setVoices(list);
-      const preferred =
-        list.find(
-          voice =>
-            voice.isDefault &&
-            voice.languageTag.toLowerCase() === activeTag.toLowerCase(),
-        ) ??
-        list.find(voice => voice.isDefault) ??
-        list[0];
-
-      if (preferred) {
-        const selection = await TextToSpeech.setVoice(preferred.name);
-        setVoiceName(selection.success ? selection.voiceName : '');
-      } else {
-        setVoiceName('');
+  /**
+   * Applies a language and the engine's preferred voice for it. Returns false
+   * instead of throwing so the caller can decide whether a failure is fatal.
+   */
+  const applyLanguage = useCallback(
+    async (tag: string, reportFailure: boolean): Promise<boolean> => {
+      const result = await TextToSpeech.setLanguage(tag);
+      if (!result.success) {
+        if (reportFailure) {
+          setError(languageFailure(result.code));
+        }
+        return false;
       }
-    } finally {
-      setVoicesLoading(false);
-    }
-  }, []);
+
+      const activeTag = result.languageTag || tag;
+      setLanguageTag(activeTag);
+      setVoicesLoading(true);
+      try {
+        const list = await TextToSpeech.getVoices(activeTag);
+        setVoices(list);
+        const preferred =
+          list.find(
+            voice =>
+              voice.isDefault &&
+              voice.languageTag.toLowerCase() === activeTag.toLowerCase(),
+          ) ??
+          list.find(voice => voice.isDefault) ??
+          list[0];
+
+        if (preferred) {
+          const selection = await TextToSpeech.setVoice(preferred.name);
+          setVoiceName(selection.success ? selection.voiceName : '');
+        } else {
+          setVoiceName('');
+        }
+      } finally {
+        setVoicesLoading(false);
+      }
+      return true;
+    },
+    [],
+  );
 
   const bootstrap = useCallback(
     async (targetEngine: string) => {
@@ -159,7 +169,7 @@ export function useTextToSpeech() {
           setError('The installed engine reported no languages.');
           return;
         }
-        await applyLanguage(preferred.tag);
+        await applyLanguage(preferred.tag, true);
       } catch (caught) {
         setError(describeTtsError(caught));
       } finally {
@@ -235,7 +245,23 @@ export function useTextToSpeech() {
   const selectLanguage = useCallback(
     async (tag: string) => {
       setError(null);
-      await applyLanguage(tag);
+      await applyLanguage(tag, true);
+    },
+    [applyLanguage],
+  );
+
+  /**
+   * Switches the voice for the assistant's reply without reporting a failure.
+   * A missing Hindi voice should not stop the loop or hide the answer; the
+   * reply is then spoken with the previous voice instead.
+   */
+  const prepareLanguage = useCallback(
+    async (tag: string): Promise<boolean> => {
+      try {
+        return await applyLanguage(tag, false);
+      } catch {
+        return false;
+      }
     },
     [applyLanguage],
   );
@@ -327,7 +353,7 @@ export function useTextToSpeech() {
       setRate(settings.rate);
       setPitch(settings.pitch);
       if (settings.languageTag) {
-        await applyLanguage(settings.languageTag);
+        await applyLanguage(settings.languageTag, true);
       }
     } catch (caught) {
       setError(describeTtsError(caught));
@@ -360,6 +386,7 @@ export function useTextToSpeech() {
     previewingVoice,
     error,
     selectLanguage,
+    prepareLanguage,
     selectVoice,
     refreshVoices,
     changeRate,

@@ -17,10 +17,13 @@ const (
 
 // generateFunc is the only thing the handler knows about Gemini. Tests
 // substitute a stub, so they never call the real API.
-type generateFunc func(ctx context.Context, text string) (string, error)
+type generateFunc func(ctx context.Context, text, language string) (string, error)
 
 type chatRequest struct {
 	Text string `json:"text"`
+	// Language is the BCP-47 tag of what the user spoke, e.g. "hi-IN". It is
+	// optional; an empty tag lets the model match the text on its own.
+	Language string `json:"language"`
 }
 
 type chatResponse struct {
@@ -67,10 +70,18 @@ func handleChat(generate generateFunc) http.HandlerFunc {
 			return
 		}
 
+		// Longest BCP-47 tag is 35 characters; anything longer is not a
+		// language and has no place in the prompt.
+		language := strings.TrimSpace(req.Language)
+		if len(language) > 35 {
+			writeError(w, http.StatusBadRequest, "language must be a short BCP-47 tag")
+			return
+		}
+
 		ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
 		defer cancel()
 
-		reply, err := generate(ctx, text)
+		reply, err := generate(ctx, text, language)
 		if err != nil {
 			// Log the detail, return something generic: SDK errors can carry
 			// upstream identifiers that the phone does not need.

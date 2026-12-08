@@ -1,7 +1,17 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {ChatError, postChat} from '../api/chat';
 import type {AssistantPhase} from '../types/assistant';
 import type {SpeechStatus} from '../types/speech';
+import {
+  languageLabel,
+  recognitionOptions,
+  resolveLanguageMode,
+  supportsLanguageDetection,
+  visibleLanguageOptions,
+  voiceLanguageTag,
+  type LanguageMode,
+  type RecognitionOptions,
+} from '../utils/language';
 import {decideSilenceAction} from '../utils/silence';
 import {appendUtterance} from '../utils/text';
 import {useSpeechToText, type SpeechActivity} from './useSpeechToText';
@@ -26,6 +36,7 @@ export function useVoiceAssistant() {
   const tts = useTextToSpeech();
   const {
     speak: speakReply,
+    prepareLanguage: prepareVoiceLanguage,
     stop: stopTts,
     speaking: ttsSpeaking,
     error: ttsError,
@@ -37,6 +48,8 @@ export function useVoiceAssistant() {
   const [thinking, setThinking] = useState(false);
   const [handsFree, setHandsFree] = useState(false);
   const [awaitingSpeech, setAwaitingSpeech] = useState(false);
+  const [requestedMode, setRequestedMode] = useState<LanguageMode | null>(null);
+  const [detectedLanguageTag, setDetectedLanguageTag] = useState('');
 
   // Only one request may be in flight. A new turn, Stop, or a screen unmount
   // aborts the previous one so a late answer cannot speak over the next turn.
@@ -49,6 +62,13 @@ export function useVoiceAssistant() {
   const awaitingFinalRef = useRef(false);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handsFreeRef = useRef(false);
+
+  // Language of the turn being collected, taken from the recogniser's final
+  // result. Empty until a final arrives.
+  const turnLanguageRef = useRef('');
+  // Language the TTS engine is already set to, so a turn does not switch it
+  // again for every reply.
+  const voiceLanguageRef = useRef('');
 
   /**
    * Stable dispatcher. `useSpeechToText` registers its native listeners once,
@@ -74,6 +94,46 @@ export function useVoiceAssistant() {
     statusRef.current = speechStatus;
   }, [speechStatus]);
 
+  // ---------------------------------------------------------------- language
+
+  const detectionSupported = supportsLanguageDetection(speech.capabilities?.apiLevel);
+  // Before the capabilities arrive, assume detection exists so the picker does
+  // not flash from English to Auto on Android 14+.
+  const showAuto = speech.capabilities === null || detectionSupported;
+  const languageMode: LanguageMode = resolveLanguageMode(
+    requestedMode,
+    speech.effectiveLanguage,
+    detectionSupported,
+    speech.capabilities !== null,
+  );
+
+  const languageOptions = useMemo(
+    () =>
+      recognitionOptions(
+        languageMode,
+        speech.effectiveLanguage,
+        speech.serviceLocales.map(locale => locale.tag),
+        speech.capabilities?.apiLevel,
+      ),
+    [
+      languageMode,
+      speech.capabilities?.apiLevel,
+      speech.effectiveLanguage,
+      speech.serviceLocales,
+    ],
+  );
+
+  // Read inside callbacks so a language change does not rebuild every handler.
+  const languageOptionsRef = useRef<RecognitionOptions>(languageOptions);
+  useEffect(() => {
+    languageOptionsRef.current = languageOptions;
+  }, [languageOptions]);
+
+  const visibleLanguages = useMemo(
+    () => visibleLanguageOptions(showAuto),
+    [showAuto],
+  );
+
   const cancelPending = useCallback(() => {
     const controller = abortRef.current;
     abortRef.current = null;
@@ -87,8 +147,26 @@ export function useVoiceAssistant() {
     }
   }, []);
 
+  /**
+   * Points the TTS engine at the language of this turn. A failure is not fatal:
+   * the reply is still read, in the previous voice.
+   */
+  const ensureVoiceLanguage = useCallback(
+    async (tag: string) => {
+      const target = voiceLanguageTag(tag);
+      if (!target || target === voiceLanguageRef.current) {
+        return;
+      }
+      const applied = await prepareVoiceLanguage(target);
+      if (applied) {
+        voiceLanguageRef.current = target;
+      }
+    },
+    [prepareVoiceLanguage],
+  );
+
   const runTurn = useCallback(
-    async (text: string) => {
+    async (text: string, language: string) => {
       cancelPending();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -96,8 +174,14 @@ export function useVoiceAssistant() {
       setThinking(true);
       setAssistantError(null);
 
+      // Switch the voice while the request is in flight instead of afterwards.
+      const voiceReady = ensureVoiceLanguage(language);
+
       try {
-        const answer = await postChat(text, {signal: controller.signal});
+        const answer = await postChat(text, {
+          signal: controller.signal,
+          language: language || undefined,
+        });
         if (controller.signal.aborted) {
           return;
         }
@@ -105,6 +189,7 @@ export function useVoiceAssistant() {
         // Show the answer as soon as it arrives; speaking starts right after.
         setReply(answer);
         setThinking(false);
+        await voiceReady;
         await speakReply(answer);
         if (!controller.signal.aborted) {
           setAwaitingSpeech(true);
@@ -126,7 +211,7 @@ export function useVoiceAssistant() {
         }
       }
     },
-    [cancelPending, speakReply],
+    [cancelPending, ensureVoiceLanguage, speakReply],
   );
 
   const flushPending = useCallback(async () => {
@@ -134,8 +219,11 @@ export function useVoiceAssistant() {
     awaitingFinalRef.current = false;
 
     const text = pendingRef.current.trim();
+    const language =
+      turnLanguageRef.current || languageOptionsRef.current.languageTag;
     pendingRef.current = '';
     partialRef.current = '';
+    turnLanguageRef.current = '';
 
     if (!text) {
       return;
@@ -144,7 +232,7 @@ export function useVoiceAssistant() {
     // Free the microphone before the reply is spoken, otherwise the recogniser
     // would capture the app's own voice.
     cancelSpeech();
-    await runTurn(text);
+    await runTurn(text, language);
   }, [cancelSpeech, clearSilenceTimer, runTurn]);
 
   /**
@@ -205,6 +293,10 @@ export function useVoiceAssistant() {
           const text = activity.text.trim() || partialRef.current.trim();
           if (text) {
             pendingRef.current = appendUtterance(pendingRef.current, text);
+          }
+          if (activity.languageTag) {
+            turnLanguageRef.current = activity.languageTag;
+            setDetectedLanguageTag(activity.languageTag);
           }
           partialRef.current = '';
 
@@ -267,7 +359,7 @@ export function useVoiceAssistant() {
       return;
     }
     if (handsFreeRef.current) {
-      startSpeech({continuous: true});
+      startSpeech({continuous: true, ...languageOptionsRef.current});
     }
   }, [awaitingSpeech, startSpeech, ttsError, ttsSpeaking]);
 
@@ -289,10 +381,11 @@ export function useVoiceAssistant() {
     awaitingFinalRef.current = false;
     pendingRef.current = '';
     partialRef.current = '';
+    turnLanguageRef.current = '';
     if (ttsSpeaking) {
       stopTts();
     }
-    await startSpeech({continuous: true});
+    await startSpeech({continuous: true, ...languageOptionsRef.current});
   }, [cancelPending, clearSilenceTimer, startSpeech, stopTts, ttsSpeaking]);
 
   const startHandsFree = useCallback(async () => {
@@ -300,6 +393,59 @@ export function useVoiceAssistant() {
     setHandsFree(true);
     await startListening();
   }, [startListening]);
+
+  /**
+   * Applies a language choice. While the loop is waiting for speech the current
+   * session is restarted so the recogniser switches immediately; during a turn
+   * the choice applies from the next turn.
+   */
+  const changeLanguageMode = useCallback(
+    (mode: LanguageMode) => {
+      if (mode === languageMode) {
+        return;
+      }
+      setRequestedMode(mode);
+
+      const next = recognitionOptions(
+        mode,
+        speech.effectiveLanguage,
+        speech.serviceLocales.map(locale => locale.tag),
+        speech.capabilities?.apiLevel,
+      );
+      languageOptionsRef.current = next;
+
+      if (
+        !handsFreeRef.current ||
+        thinking ||
+        ttsSpeaking ||
+        awaitingSpeech
+      ) {
+        return;
+      }
+
+      cancelPending();
+      clearSilenceTimer();
+      awaitingFinalRef.current = false;
+      pendingRef.current = '';
+      partialRef.current = '';
+      turnLanguageRef.current = '';
+      cancelSpeech();
+      startSpeech({continuous: true, ...next});
+    },
+    [
+      awaitingSpeech,
+      cancelPending,
+      cancelSpeech,
+      clearSilenceTimer,
+      languageMode,
+      speech.capabilities?.apiLevel,
+      speech.effectiveLanguage,
+      speech.serviceLocales,
+      startSpeech,
+      thinking,
+      ttsSpeaking,
+    ],
+  );
 
   const stop = useCallback(() => {
     handsFreeRef.current = false;
@@ -382,8 +528,10 @@ export function useVoiceAssistant() {
     setThinking(false);
     setReply('');
     setAssistantError(null);
+    setDetectedLanguageTag('');
     pendingRef.current = '';
     partialRef.current = '';
+    turnLanguageRef.current = '';
     if (ttsSpeaking) {
       stopTts();
     }
@@ -408,6 +556,12 @@ export function useVoiceAssistant() {
           ? 'listening'
           : 'idle';
 
+  const languageNote = detectedLanguageTag
+    ? `${languageLabel(detectedLanguageTag) || detectedLanguageTag} detected`
+    : languageMode === 'auto'
+      ? 'Detects Hindi and English'
+      : '';
+
   return {
     speech,
     tts,
@@ -422,6 +576,11 @@ export function useVoiceAssistant() {
     stop,
     clearConversation,
     ttsProgress,
+    languageMode,
+    languageOptions: visibleLanguages,
+    languageNote,
+    detectionSupported,
+    changeLanguageMode,
   };
 }
 

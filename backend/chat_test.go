@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func echoReply(_ context.Context, text string) (string, error) {
+func echoReply(_ context.Context, text, _ string) (string, error) {
 	return "echo: " + text, nil
 }
 
@@ -85,7 +85,7 @@ func TestChatRejectsOtherMethods(t *testing.T) {
 }
 
 func TestChatReportsUpstreamFailure(t *testing.T) {
-	failing := func(context.Context, string) (string, error) {
+	failing := func(context.Context, string, string) (string, error) {
 		return "", errors.New("quota exceeded")
 	}
 	req := httptest.NewRequest(http.MethodPost, "/chat", strings.NewReader(`{"text":"hi"}`))
@@ -97,5 +97,56 @@ func TestChatReportsUpstreamFailure(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "quota") {
 		t.Fatalf("response leaked the upstream error: %s", rec.Body)
+	}
+}
+
+func TestChatPassesLanguage(t *testing.T) {
+	var got string
+	capture := func(_ context.Context, _ string, language string) (string, error) {
+		got = language
+		return "ok", nil
+	}
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/chat",
+		strings.NewReader(`{"text":"नमस्ते","language":" hi-IN "}`),
+	)
+	rec := httptest.NewRecorder()
+	newMux(capture).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body)
+	}
+	if got != "hi-IN" {
+		t.Fatalf("language = %q, want %q", got, "hi-IN")
+	}
+}
+
+func TestChatAcceptsMissingLanguage(t *testing.T) {
+	var got string = "unset"
+	capture := func(_ context.Context, _ string, language string) (string, error) {
+		got = language
+		return "ok", nil
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/chat", strings.NewReader(`{"text":"hi"}`))
+	rec := httptest.NewRecorder()
+	newMux(capture).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body)
+	}
+	if got != "" {
+		t.Fatalf("language = %q, want empty", got)
+	}
+}
+
+func TestChatRejectsLongLanguage(t *testing.T) {
+	body := `{"text":"hi","language":"` + strings.Repeat("x", 36) + `"}`
+	rec := postChat(t, body)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
 	}
 }

@@ -46,8 +46,11 @@ func main() {
 		log.Fatalf("gemini client: %v", err)
 	}
 
-	generate := func(ctx context.Context, text string) (string, error) {
-		result, err := client.Models.GenerateContent(ctx, model, genai.Text(text), nil)
+	generate := func(ctx context.Context, text, language string) (string, error) {
+		config := &genai.GenerateContentConfig{
+			SystemInstruction: genai.NewContentFromText(systemInstruction(language), genai.RoleUser),
+		}
+		result, err := client.Models.GenerateContent(ctx, model, genai.Text(text), config)
 		if err != nil {
 			return "", err
 		}

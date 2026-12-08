@@ -64,8 +64,33 @@ describe('postChat', () => {
     );
   });
 
-  it('uses the server error message', async () => {
-    fetchMock.mockResolvedValue(
+  it('sends the language tag when one is given', async () => {
+    fetchMock.mockResolvedValue(replyResponse({reply: 'ठीक है।'}));
+
+    await postChat('नमस्ते', {language: 'hi-IN'});
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${BACKEND_BASE_URL}/chat`,
+      expect.objectContaining({
+        body: JSON.stringify({text: 'नमस्ते', language: 'hi-IN'}),
+      }),
+    );
+  });
+
+  it('omits the language field when it is unknown', async () => {
+    fetchMock.mockResolvedValue(replyResponse({reply: 'ok'}));
+
+    await postChat('hi');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${BACKEND_BASE_URL}/chat`,
+      expect.objectContaining({
+        body: JSON.stringify({text: 'hi'}),
+      }),
+    );
+  });
+
+  it('uses the server error message', async () => {    fetchMock.mockResolvedValue(
       errorResponse(502, {error: 'the model could not produce a reply'}),
     );
 

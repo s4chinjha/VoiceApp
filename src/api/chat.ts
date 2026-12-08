@@ -27,6 +27,8 @@ type ChatOptions = {
   /** Abort from outside, used by Stop and later by interruption. */
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** BCP-47 tag of what the user spoke, e.g. "hi-IN". Optional. */
+  language?: string;
 };
 
 /**
@@ -39,7 +41,7 @@ export async function postChat(
   text: string,
   options: ChatOptions = {},
 ): Promise<string> {
-  const {signal, timeoutMs = DEFAULT_TIMEOUT_MS} = options;
+  const {signal, timeoutMs = DEFAULT_TIMEOUT_MS, language} = options;
 
   if (signal?.aborted) {
     throw new ChatError('cancelled', 'Cancelled.');
@@ -61,7 +63,7 @@ export async function postChat(
       response = await fetch(`${BACKEND_BASE_URL}/chat`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({text}),
+        body: JSON.stringify(language ? {text, language} : {text}),
         signal: controller.signal,
       });
     } catch {
