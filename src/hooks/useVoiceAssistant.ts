@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {ChatError, postChat} from '../api/chat';
+import {ChatError, streamChat} from '../api/chat';
 import type {AssistantPhase} from '../types/assistant';
 import type {SpeechStatus} from '../types/speech';
 import {
@@ -13,15 +13,16 @@ import {
   type RecognitionOptions,
 } from '../utils/language';
 import {decideSilenceAction} from '../utils/silence';
-import {appendUtterance} from '../utils/text';
+import {appendUtterance, createSentenceStream} from '../utils/text';
 import {useSpeechToText, type SpeechActivity} from './useSpeechToText';
 import {useTextToSpeech} from './useTextToSpeech';
 
 /**
  * Hands-free turn loop: the recogniser stays open, text accumulates until the
- * user has been silent for SILENCE_MS, then one request is sent and the reply
- * is spoken. Listening resumes after playback so the conversation can continue
- * without touching the phone.
+ * user has been silent for SILENCE_MS, then one request is sent. The reply is
+ * streamed, shown as it arrives, and spoken sentence by sentence. Listening
+ * resumes after playback so the conversation can continue without touching
+ * the phone.
  */
 const SILENCE_MS = 2000;
 
@@ -35,7 +36,9 @@ function describeChatError(error: unknown): string {
 export function useVoiceAssistant() {
   const tts = useTextToSpeech();
   const {
-    speak: speakReply,
+    beginReply,
+    appendReply,
+    endReply,
     prepareLanguage: prepareVoiceLanguage,
     stop: stopTts,
     speaking: ttsSpeaking,
@@ -173,27 +176,64 @@ export function useVoiceAssistant() {
 
       setThinking(true);
       setAssistantError(null);
+      setReply('');
 
       // Switch the voice while the request is in flight instead of afterwards.
       const voiceReady = ensureVoiceLanguage(language);
+      const sentences = createSentenceStream();
+      let answer = '';
+      let speechStarted = false;
+
+      // Queue sentences in order. The native speak call resolves when the text
+      // is queued, not when it is read aloud, so later sentences keep arriving
+      // while the first is already playing.
+      let queue = Promise.resolve();
+      const enqueue = (sentence: string) => {
+        queue = queue.then(async () => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          if (!speechStarted) {
+            speechStarted = true;
+            await voiceReady;
+            if (controller.signal.aborted) {
+              return;
+            }
+            beginReply();
+            setThinking(false);
+          }
+          await appendReply(sentence);
+        });
+      };
 
       try {
-        const answer = await postChat(text, {
+        await streamChat(text, {
           signal: controller.signal,
           language: language || undefined,
+          onDelta(delta) {
+            answer += delta;
+            setReply(answer);
+            sentences.push(delta).forEach(enqueue);
+          },
         });
         if (controller.signal.aborted) {
           return;
         }
 
-        // Show the answer as soon as it arrives; speaking starts right after.
-        setReply(answer);
-        setThinking(false);
-        await voiceReady;
-        await speakReply(answer);
-        if (!controller.signal.aborted) {
-          setAwaitingSpeech(true);
+        const tail = sentences.flush();
+        tail.forEach(enqueue);
+        await queue;
+        if (controller.signal.aborted) {
+          return;
         }
+
+        const finished = answer.trim();
+        if (!finished) {
+          throw new ChatError('bad-response', 'The assistant sent an empty reply.');
+        }
+
+        setReply(finished);
+        setAwaitingSpeech(true);
       } catch (caught) {
         setThinking(false);
         if (controller.signal.aborted) {
@@ -206,12 +246,15 @@ export function useVoiceAssistant() {
         setHandsFree(false);
         setAssistantError(describeChatError(caught));
       } finally {
+        if (speechStarted) {
+          endReply();
+        }
         if (abortRef.current === controller) {
           abortRef.current = null;
         }
       }
     },
-    [cancelPending, ensureVoiceLanguage, speakReply],
+    [appendReply, beginReply, cancelPending, endReply, ensureVoiceLanguage],
   );
 
   const flushPending = useCallback(async () => {

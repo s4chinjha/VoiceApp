@@ -90,6 +90,10 @@ export function useTextToSpeech() {
   const chunkIndexRef = useRef(0);
   const spokenCharsRef = useRef(0);
   const totalCharsRef = useRef(0);
+  // True while the assistant is still adding sentences to the queue. A chunk
+  // can finish before the next sentence arrives, so completion alone does not
+  // mean the reply has finished speaking.
+  const replyOpenRef = useRef(false);
 
   const resetChunkState = useCallback(() => {
     chunkLengthsRef.current = [];
@@ -213,19 +217,26 @@ export function useTextToSpeech() {
         chunkIndexRef.current += 1;
 
         if (chunkIndexRef.current >= lengths.length) {
-          setSpeaking(false);
-          setProgress(0);
-          resetChunkState();
+          if (replyOpenRef.current) {
+            // The queue is empty for now, but the reply is still streaming.
+            setProgress(1);
+          } else {
+            setSpeaking(false);
+            setProgress(0);
+            resetChunkState();
+          }
         } else {
           setProgress(ratio(spokenCharsRef.current, totalCharsRef.current));
         }
       }),
       onTtsEvent(TtsEvents.stopped, () => {
+        replyOpenRef.current = false;
         setSpeaking(false);
         setProgress(0);
         resetChunkState();
       }),
       onTtsEvent<TtsErrorPayload>(TtsEvents.error, payload => {
+        replyOpenRef.current = false;
         setSpeaking(false);
         setProgress(0);
         setPreviewingVoice(null);
@@ -328,7 +339,66 @@ export function useTextToSpeech() {
     }
   }, [resetChunkState]);
 
+  /**
+   * Starts a streamed reply. The engine is marked as speaking immediately, so
+   * the UI does not fall back to "Thinking" in the gap before the first
+   * sentence reaches it.
+   */
+  const beginReply = useCallback(() => {
+    resetChunkState();
+    replyOpenRef.current = true;
+    setError(null);
+    setProgress(0);
+    setSpeaking(true);
+  }, [resetChunkState]);
+
+  /**
+   * Queues one sentence behind whatever is already playing. Unlike `speak`,
+   * this never flushes the queue, so sentences do not cut each other off.
+   */
+  const appendReply = useCallback(async (text: string) => {
+    if (!replyOpenRef.current) {
+      return;
+    }
+    const chunks = splitForSpeech(text, MAX_CHUNK);
+    if (chunks.length === 0) {
+      return;
+    }
+
+    for (const chunk of chunks) {
+      if (!replyOpenRef.current) {
+        return;
+      }
+      chunkLengthsRef.current.push(chunk.length);
+      totalCharsRef.current += chunk.length;
+      try {
+        await TextToSpeech.speak(chunk, true);
+      } catch (caught) {
+        replyOpenRef.current = false;
+        setSpeaking(false);
+        resetChunkState();
+        setError(describeTtsError(caught));
+        return;
+      }
+    }
+  }, [resetChunkState]);
+
+  /**
+   * Says that no more sentences will be added. If the queue is already empty,
+   * this ends the speaking state now; otherwise the last completion event
+   * does it.
+   */
+  const endReply = useCallback(() => {
+    replyOpenRef.current = false;
+    if (chunkIndexRef.current >= chunkLengthsRef.current.length) {
+      setSpeaking(false);
+      setProgress(0);
+      resetChunkState();
+    }
+  }, [resetChunkState]);
+
   const stop = useCallback(() => {
+    replyOpenRef.current = false;
     TextToSpeech.stop();
     setSpeaking(false);
     setProgress(0);
@@ -392,6 +462,9 @@ export function useTextToSpeech() {
     changeRate,
     changePitch,
     speak,
+    beginReply,
+    appendReply,
+    endReply,
     stop,
     preview,
     restoreDefaults,

@@ -67,9 +67,34 @@ func main() {
 		return reply, nil
 	}
 
+	// The same request as `generate`, but every response chunk is handed to
+	// the handler as soon as it arrives so the phone can start speaking.
+	generateStream := func(
+		ctx context.Context,
+		text, language string,
+		emit func(string) error,
+	) error {
+		config := &genai.GenerateContentConfig{
+			SystemInstruction: genai.NewContentFromText(systemInstruction(language), genai.RoleUser),
+		}
+		for result, err := range client.Models.GenerateContentStream(
+			ctx, model, genai.Text(text), config,
+		) {
+			if err != nil {
+				return err
+			}
+			if delta := result.Text(); delta != "" {
+				if err := emit(delta); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+
 	server := &http.Server{
 		Addr:              addr,
-		Handler:           newMux(generate),
+		Handler:           newMux(generate, generateStream),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      90 * time.Second,

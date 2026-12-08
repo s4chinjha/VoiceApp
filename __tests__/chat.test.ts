@@ -1,8 +1,52 @@
 import {BACKEND_BASE_URL} from '../src/config';
-import {postChat} from '../src/api/chat';
+import {postChat, streamChat} from '../src/api/chat';
 
 const realFetch = globalThis.fetch;
+const realXhr = globalThis.XMLHttpRequest;
 const fetchMock = jest.fn();
+
+class FakeXhr {
+  static current: FakeXhr | null = null;
+
+  status = 0;
+  responseText = '';
+  method = '';
+  url = '';
+  body = '';
+  headers: Record<string, string> = {};
+  onprogress: (() => void) | null = null;
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value;
+  }
+
+  send(body: string) {
+    this.body = body;
+    FakeXhr.current = this;
+  }
+
+  abort() {
+    this.onabort?.();
+  }
+
+  push(text: string) {
+    this.responseText += text;
+    this.onprogress?.();
+  }
+
+  finish(status = 200) {
+    this.status = status;
+    this.onload?.();
+  }
+}
 
 function replyResponse(body: unknown): Response {
   return {
@@ -42,10 +86,13 @@ function abortableFetch(_url: string, init?: RequestInit): Promise<Response> {
 beforeEach(() => {
   fetchMock.mockReset();
   globalThis.fetch = fetchMock as unknown as typeof fetch;
+  FakeXhr.current = null;
+  globalThis.XMLHttpRequest = FakeXhr as unknown as typeof XMLHttpRequest;
 });
 
 afterAll(() => {
   globalThis.fetch = realFetch;
+  globalThis.XMLHttpRequest = realXhr;
 });
 
 describe('postChat', () => {
@@ -153,5 +200,94 @@ describe('postChat', () => {
 
     await expect(pending).rejects.toMatchObject({code: 'timeout'});
     jest.useRealTimers();
+  });
+});
+
+describe('streamChat', () => {
+  it('streams deltas as the events arrive', async () => {
+    const deltas: string[] = [];
+    const pending = streamChat('hi', {onDelta: delta => deltas.push(delta)});
+    const xhr = FakeXhr.current;
+    expect(xhr).not.toBeNull();
+    xhr!.status = 200;
+
+    xhr!.push('data: {"text":"Hel');
+    expect(deltas).toEqual([]);
+
+    xhr!.push('lo"}\n\ndata: {"text":" there."}\n\n');
+    expect(deltas).toEqual(['Hello', ' there.']);
+
+    xhr!.push('data: [DONE]\n\n');
+    xhr!.finish();
+
+    await expect(pending).resolves.toBe('Hello there.');
+    expect(xhr!.method).toBe('POST');
+    expect(xhr!.url).toBe(`${BACKEND_BASE_URL}/chat/stream`);
+    expect(xhr!.headers.Accept).toBe('text/event-stream');
+    expect(xhr!.body).toBe(JSON.stringify({text: 'hi'}));
+  });
+
+  it('sends the language tag on the stream request', async () => {
+    const pending = streamChat('नमस्ते', {
+      language: 'hi-IN',
+      onDelta: jest.fn(),
+    });
+    const xhr = FakeXhr.current!;
+    xhr.status = 200;
+    xhr.push('data: {"text":"ठीक है।"}\n\ndata: [DONE]\n\n');
+    xhr.finish();
+
+    await expect(pending).resolves.toBe('ठीक है।');
+    expect(xhr.body).toBe(JSON.stringify({text: 'नमस्ते', language: 'hi-IN'}));
+  });
+
+  it('uses an error event from the stream', async () => {
+    const pending = streamChat('hi', {onDelta: jest.fn()});
+    const xhr = FakeXhr.current!;
+    xhr.status = 200;
+    xhr.push(
+      'data: {"error":"the model could not produce a reply"}\n\ndata: [DONE]\n\n',
+    );
+    xhr.finish();
+
+    await expect(pending).rejects.toMatchObject({
+      code: 'server',
+      message: 'the model could not produce a reply',
+    });
+  });
+
+  it('uses the server error for a rejected stream request', async () => {
+    const pending = streamChat('hi', {onDelta: jest.fn()});
+    const xhr = FakeXhr.current!;
+    xhr.status = 400;
+    xhr.responseText = '{"error":"text is required"}';
+    xhr.finish(400);
+
+    await expect(pending).rejects.toMatchObject({
+      code: 'server',
+      message: 'text is required',
+    });
+  });
+
+  it('gives up when the stream stays silent', async () => {
+    jest.useFakeTimers();
+
+    const pending = streamChat('hi', {onDelta: jest.fn(), timeoutMs: 50});
+    const xhr = FakeXhr.current!;
+    xhr.status = 200;
+    jest.advanceTimersByTime(50);
+
+    await expect(pending).rejects.toMatchObject({code: 'timeout'});
+    jest.useRealTimers();
+  });
+
+  it('does not start when already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      streamChat('hi', {onDelta: jest.fn(), signal: controller.signal}),
+    ).rejects.toMatchObject({code: 'cancelled'});
+    expect(FakeXhr.current).toBeNull();
   });
 });

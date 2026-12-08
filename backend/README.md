@@ -3,9 +3,11 @@
 A single Go service that turns a sentence into a Gemini reply. The phone never
 holds the API key; it only knows this server's address.
 
-Step 1 of the voice loop: `POST /chat` with `{"text":"..."}` and get back
-`{"reply":"..."}`. An optional `language` field (a BCP-47 tag such as `hi-IN`)
-tells the model which language the user spoke.
+`POST /chat` returns one JSON reply (`{"text":"..."}` in, `{"reply":"..."}` out).
+`POST /chat/stream` runs the same request but sends the reply as server-sent
+events, so the phone can start speaking before the model has finished. An
+optional `language` field (a BCP-47 tag such as `hi-IN`) tells the model which
+language the user spoke.
 
 ## Requirements
 
@@ -85,8 +87,33 @@ unknown or missing tag adds no language line to the system prompt, so the model
 simply matches the text. The prompt also asks for short, plain sentences because
 the answer is read aloud.
 
-Unit tests, no key and no network (20 tests: handler, request validation,
-language forwarding, prompt text and `.env` parsing):
+Streaming version, one event per piece of text:
+
+```bash
+curl -N -s http://localhost:8080/chat/stream \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Name three planets in three short sentences."}'
+```
+
+Expected shape, with chunks arriving over time:
+
+```text
+: stream
+
+data: {"text":"Mars is known as the red planet. "}
+data: {"text":"Jupiter is the largest planet in our solar system. "}
+data: {"text":"Saturn is famous for its rings."}
+data: [DONE]
+```
+
+The event stream ends with `data: [DONE]`. If the model fails after the stream
+has started, the status is already `200`, so the failure arrives as
+`data: {"error":"the model could not produce a reply"}`. A request that fails
+validation (empty `text`, bad JSON) still gets a normal `4xx` JSON response
+before any events are sent.
+
+Unit tests, no key and no network (23 tests: handlers, request validation,
+language forwarding, streaming, prompt text and `.env` parsing):
 
 ```bash
 cd backend
@@ -95,6 +122,8 @@ go test ./...
 
 ## Reaching it from the phone
 
+- **Physical device over USB:** `http://127.0.0.1:8080` after
+  `adb reverse tcp:8080 tcp:8080`. This is what `src/config.ts` uses.
 - **Emulator:** `http://10.0.2.2:8080` — `10.0.2.2` is the host machine as seen
   from the Android emulator.
 - **Physical device on the same Wi-Fi:** `http://<your-lan-ip>:8080`, for example

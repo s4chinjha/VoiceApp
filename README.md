@@ -20,29 +20,33 @@ Verified on this machine:
   `NativeSpeechToTextSpec.java` and `NativeTextToSpeechSpec.java` successfully.
 - `tsc --noEmit` passed with zero errors, using the real React Navigation 7.5.3 /
   7.22.1 type declarations.
-- The unit tests passed (`46 passed`): the pure utility modules, the chat client
-  (with `fetch` mocked), the utterance joiner, the silence decision and the
+- The unit tests passed (`63 passed`): the pure utility modules, the sentence
+  streamer, the server-sent-event parser, the chat client (with `fetch` and
+  `XMLHttpRequest` mocked), the utterance joiner, the silence decision and the
   language helpers. No network is used by the tests.
-- The Go backend built, its 20 tests passed, and live `POST /chat` calls returned
+- The Go backend built, its 23 tests passed, and live `POST /chat` calls returned
   English and Hindi replies from Gemini using `gemini-3.5-flash-lite`.
+- A live `POST /chat/stream` call returned Gemini's chunks incrementally; the
+  first text arrived after about one second and every event was flushed before
+  the next one.
 - The Android JavaScript bundle built with Metro.
 - The Kotlin speech/TTS managers, modules and packages compiled with Kotlin 2.2.0
   against the real generated specs, the React Native 0.88.1 `react-android` AAR and
   the Android 36 `android.jar`.
-- `./gradlew :app:compileDebugKotlin` passed after the language-detection changes
-  (`BUILD SUCCESSFUL`, 47 tasks).
+- `./gradlew :app:assembleDebug` passed, the APK was installed on a physical
+  SM-E156B (Android 16), and the assistant loop has been used across several
+  hands-free turns.
 - `MainApplication.kt` compiled against React Native 0.88.1 plus stubs for the two
   classes the React Native Gradle Plugin generates at build time
   (`ReactNativeApplicationEntryPoint`, `PackageList`).
 
 Not performed:
 
-- No APK with the current changes was assembled, installed or run. Only the Kotlin
-  compile task was executed; no emulator or physical-device run happened.
-- No speech or TTS behaviour was observed at runtime. Runtime accuracy depends on
-  the recognition service and TTS engine installed on the device.
-- The voice loop (microphone → backend → spoken reply) has not been run end to end on
-  a device.
+- The streamed reply and sentence-by-sentence speech have not been observed on the
+  device yet. The streaming endpoint and the JavaScript parser are covered by
+  tests, but the sound is the remaining check.
+- Interruption and the wake word are later steps and are not implemented.
+- No emulator run happened. Some recognition services behave differently there.
 
 Run the commands below yourself to build and test on your device.
 
@@ -124,17 +128,18 @@ VoiceApp/
 ├── babel.config.js
 ├── metro.config.js
 ├── __tests__/
-│   ├── utils.test.ts               # pure utility tests
-│   └── chat.test.ts                # chat client, fetch mocked
+│   ├── utils.test.ts               # pure utility and sentence-stream tests
+│   ├── sse.test.ts                 # server-sent-event parser tests
+│   └── chat.test.ts                # chat and stream clients, network mocked
 ├── backend/
 │   ├── main.go                     # Gemini client, HTTP server, shutdown
-│   ├── chat.go                     # POST /chat and GET /healthz
+│   ├── chat.go                     # /chat, /chat/stream and /healthz
 │   ├── chat_test.go                # handler tests, stub model, no network
 │   └── README.md                   # how to run and test the server
 ├── src/
 │   ├── config.ts                   # backend base URL
 │   ├── api/
-│   │   └── chat.ts                 # POST /chat with timeout and abort
+│   │   └── chat.ts                 # /chat + /chat/stream with timeout and abort
 │   ├── native/
 │   │   ├── NativeSpeechToText.ts   # codegen spec + types
 │   │   ├── NativeTextToSpeech.ts   # codegen spec + types
@@ -171,7 +176,8 @@ VoiceApp/
 │   │   └── assistant.ts            # assistant phases and labels
 │   ├── utils/
 │   │   ├── numbers.ts              # clamp / step / ratio
-│   │   ├── text.ts                 # utterance joining / long-text chunking
+│   │   ├── text.ts                 # utterance joining / sentence streaming
+│   │   ├── sse.ts                  # server-sent-event parser
 │   │   ├── silence.ts              # wait / finalise / send after silence
 │   │   ├── language.ts             # mode, detection and voice-language rules
 │   │   └── clipboard.ts            # RN Clipboard wrapper
@@ -230,8 +236,10 @@ The assistant turn runs above those layers:
 
 ```
 tap mic → continuous SpeechRecognizer → text accumulates
-        → 2 s of silence → POST /chat (Go backend, with language) → Gemini reply
-        → TextToSpeech in the spoken language → spoken reply → listening resumes
+        → 2 s of silence → POST /chat/stream (Go backend, with language)
+        → Gemini streams the reply → on-screen text grows
+        → each finished sentence is queued to TextToSpeech
+        → listening resumes when the queue finishes
 ```
 
 `useVoiceAssistant` owns the turn. It starts the recogniser in continuous mode,
@@ -242,6 +250,13 @@ released before the reply is spoken, and listening starts again when the engine
 reports that playback finished. Stop ends the loop, aborts the request, stops
 playback, or finalises and sends what was heard. Only one request is kept; a new
 turn cancels the previous one.
+
+The reply is streamed. `/chat/stream` sends server-sent events, the phone reads
+them through React Native's `XMLHttpRequest` (its `fetch` cannot stream a body),
+and `createSentenceStream` cuts the text at `.`, `!`, `?`, the Hindi danda `।`
+and newlines. A full stop is held back when it might be a decimal, so `3.5` is
+read as one number. Each sentence is queued with `QUEUE_ADD`, so speaking starts
+as soon as the first sentence exists instead of waiting for the whole answer.
 
 The language is handled in three places. On Android 14+ the `Auto` mode enables
 `RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION` and `EXTRA_ENABLE_LANGUAGE_SWITCH`
@@ -396,8 +411,10 @@ cd android
   utterances.
 - Shows partial text while speaking and appends finals to the transcript.
 - Waits for 2 seconds without new speech, then sends the accumulated text to
-  `POST /chat` and shows the reply under the transcript.
-- Speaks the reply through the device TTS engine.
+  `POST /chat/stream` and shows the reply as it arrives.
+- Speaks the reply sentence by sentence through the device TTS engine, queuing
+  each sentence so the next one does not cut off the one being read. A Hindi
+  danda (`।`) counts as the end of a sentence.
 - Resumes listening after the reply finishes, so a conversation can continue
   without tapping again.
 - Shows `Ready`, `Listening`, `Thinking`, `Speaking` or `Error` at the top.
@@ -549,17 +566,25 @@ the same network. Release builds block plain HTTP.
 
 **"The assistant is taking too long to answer"**
 
-The app gave up after 30 seconds before any response arrived. The usual cause is
-that the phone cannot reach the backend, not that the model is slow. Check the
-address in `src/config.ts` and, over USB, run `adb reverse tcp:8080 tcp:8080`.
-If the backend is reachable, check its log; a working model normally answers in
+The stream stayed silent for 30 seconds. The usual cause is that the phone cannot
+reach the backend, not that the model is slow. Check the address in
+`src/config.ts` and, over USB, run `adb reverse tcp:8080 tcp:8080`. If the
+backend is reachable, check its log; a working model normally starts answering in
 about a second.
 
 **Stuck on "Thinking"**
 
-`postChat` gives up after 30 seconds and shows an error instead. If it always runs
-out, check the backend log: a slow or overloaded model is the usual cause. The
-backend answers `503 high demand` from Gemini as an error message.
+`streamChat` gives up when the stream has sent nothing for 30 seconds and shows
+an error instead. If it always runs out, check the backend log: a slow or
+overloaded model is the usual cause. The backend answers `503 high demand` from
+Gemini as an error message.
+
+**The reply is spoken one sentence at a time**
+
+That is intended. The backend streams Gemini's answer, the first finished
+sentence is queued to TTS immediately, and the rest are added behind it. If the
+whole reply is read out only after it has all appeared, the model probably
+answered in one long sentence; check the backend log and the answer text.
 
 **The reply appears but nothing is spoken**
 

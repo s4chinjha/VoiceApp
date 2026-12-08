@@ -38,6 +38,8 @@ export function splitForSpeech(text: string, limit: number): string[] {
       window.lastIndexOf('? '),
       window.lastIndexOf('! '),
       window.lastIndexOf('; '),
+      window.lastIndexOf('। '),
+      window.lastIndexOf('॥ '),
     );
     if (cut < limit * 0.5) {
       cut = window.lastIndexOf(' ');
@@ -53,4 +55,101 @@ export function splitForSpeech(text: string, limit: number): string[] {
     chunks.push(rest);
   }
   return chunks;
+}
+
+/**
+ * Collects streamed reply text and returns it one sentence at a time, so the
+ * phone can start speaking before the whole answer has arrived.
+ *
+ * A full stop only ends a sentence when it is followed by whitespace or by the
+ * end of the stream. This keeps "3.5" in one piece. Hindi danda (`।`), double
+ * danda (`॥`), question and exclamation marks end a sentence immediately.
+ */
+export type SentenceStream = {
+  push(delta: string): string[];
+  flush(): string[];
+};
+
+function isTerminator(character: string): boolean {
+  return (
+    character === '.' ||
+    character === '!' ||
+    character === '?' ||
+    character === '।' ||
+    character === '॥' ||
+    character === '\n'
+  );
+}
+
+export function createSentenceStream(): SentenceStream {
+  let buffer = '';
+
+  function takeSentences(final: boolean): string[] {
+    const sentences: string[] = [];
+    let start = 0;
+    let index = 0;
+
+    while (index < buffer.length) {
+      const character = buffer[index];
+      if (!isTerminator(character)) {
+        index += 1;
+        continue;
+      }
+
+      const next = buffer[index + 1];
+
+      // A dot at the end of a chunk might be a decimal: "3." + "5". Wait for
+      // the next chunk before deciding. A strong terminator is final.
+      if (character === '.' && next === undefined && !final) {
+        break;
+      }
+
+      // Do not split before the next character of "?!", "...", and so on.
+      if (next !== undefined && isTerminator(next)) {
+        index += 1;
+        continue;
+      }
+
+      // "3.5" and "example.com" are not sentence ends.
+      if (character === '.' && next !== undefined && !/\s/.test(next)) {
+        index += 1;
+        continue;
+      }
+
+      const sentence = buffer
+        .slice(start, index + 1)
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (sentence) {
+        sentences.push(sentence);
+      }
+
+      let nextStart = index + 1;
+      while (nextStart < buffer.length && /\s/.test(buffer[nextStart])) {
+        nextStart += 1;
+      }
+      start = nextStart;
+      index = nextStart;
+    }
+
+    buffer = buffer.slice(start);
+    return sentences;
+  }
+
+  return {
+    push(delta) {
+      buffer += delta;
+      return takeSentences(false);
+    },
+
+    flush() {
+      const sentences = takeSentences(true);
+      const rest = buffer.replace(/\s+/g, ' ').trim();
+      buffer = '';
+      if (rest) {
+        sentences.push(rest);
+      }
+      return sentences;
+    },
+  };
 }
