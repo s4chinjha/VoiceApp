@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {PermissionsAndroid} from 'react-native';
 import type {SpeechCapabilities, SpeechLocale} from '../native/NativeSpeechToText';
 import {
@@ -77,7 +77,28 @@ function chooseLanguage(
   return '';
 }
 
-export function useSpeechToText() {
+export type SpeechFinalResult = {
+  text: string;
+  /** Detected language on Android 14+, otherwise the requested tag. */
+  languageTag: string;
+};
+
+type UseSpeechToTextOptions = {
+  /**
+   * Called once per final utterance, after the transcript has been updated.
+   * Kept in a ref so the native event listener never has to be re-registered
+   * when the caller passes a new function each render.
+   */
+  onFinalResult?: (result: SpeechFinalResult) => void;
+};
+
+export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
+  const onFinalResultRef = useRef(options.onFinalResult);
+
+  useEffect(() => {
+    onFinalResultRef.current = options.onFinalResult;
+  }, [options.onFinalResult]);
+
   const [capabilities, setCapabilities] = useState<SpeechCapabilities | null>(null);
   const [serviceLocales, setServiceLocales] = useState<SpeechLocale[]>([]);
   const [deviceLocales, setDeviceLocales] = useState<SpeechLocale[]>([]);
@@ -153,6 +174,12 @@ export function useSpeechToText() {
         setPartialText('');
         setVolume(0);
         setStatus('completed');
+        if (text) {
+          onFinalResultRef.current?.({
+            text,
+            languageTag: payload?.languageTag ?? '',
+          });
+        }
       }),
       onSpeechEvent(SpeechEvents.cancelled, () => {
         // The host went to the background, or the session was dropped without
@@ -239,7 +266,13 @@ export function useSpeechToText() {
 
   const clear = useCallback(() => {
     // Do not leave the recogniser running while the UI claims to be idle.
-    if (status === 'listening' || status === 'speechDetected') {
+    // A session that is finalising after Stop is dropped too, so a late final
+    // result cannot refill a cleared screen or start a new turn.
+    if (
+      status === 'listening' ||
+      status === 'speechDetected' ||
+      status === 'processing'
+    ) {
       SpeechToText.cancelListening();
     }
     setTranscript('');

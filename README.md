@@ -1,11 +1,14 @@
 # Voice App
 
-A bare React Native Android app for speech recognition and text-to-speech. The UI is
-TypeScript and React Native. All audio work is done by Kotlin TurboModules that wrap
-the Android platform APIs (`SpeechRecognizer` and `TextToSpeech`).
+A bare React Native Android app that works as a voice assistant: speak into the
+microphone, the text goes to a small Go backend, Gemini answers, and the reply is
+read aloud. The UI is TypeScript and React Native. All audio work is done by Kotlin
+TurboModules that wrap the Android platform APIs (`SpeechRecognizer` and
+`TextToSpeech`).
 
-There is no Expo, no cloud transcription, no backend, no database, and no third-party
-speech library. The app only uses what is installed on the device.
+There is no Expo, no cloud transcription, and no third-party speech library. The app
+uses the speech and TTS engines installed on the device. The only server is the
+Gemini proxy in `backend/`, so the API key never ships in the APK.
 
 ## Verification status
 
@@ -17,10 +20,11 @@ Verified on this machine:
   `NativeSpeechToTextSpec.java` and `NativeTextToSpeechSpec.java` successfully.
 - `tsc --noEmit` passed with zero errors, using the real React Navigation 7.5.3 /
   7.22.1 type declarations.
-- The unit tests passed (`7 passed`). They were run against the pure utility
-  modules with a Node-only Jest transform, because the only installed Jest on this
-  machine was 30.x while the project pins Jest 29 to match React Native 0.88.1's
-  preset. The test code itself does not depend on React Native.
+- The unit tests passed (`15 passed`): the pure utility modules plus the chat client,
+  with `fetch` mocked. No network is used by the tests.
+- The Go backend built, its 7 tests passed, and live `POST /chat` calls returned
+  English and Hindi replies from Gemini using `gemini-3.5-flash-lite`.
+- The Android JavaScript bundle built with Metro.
 - The Kotlin speech/TTS managers, modules and packages compiled with Kotlin 2.2.0
   against the real generated specs, the React Native 0.88.1 `react-android` AAR and
   the Android 36 `android.jar`.
@@ -34,6 +38,8 @@ Not performed:
   was performed while writing this project.
 - No speech or TTS behaviour was observed at runtime. Runtime accuracy depends on
   the recognition service and TTS engine installed on the device.
+- The voice loop (microphone → backend → spoken reply) has not been run end to end on
+  a device.
 
 Run the commands below yourself to build and test on your device.
 
@@ -41,6 +47,7 @@ Run the commands below yourself to build and test on your device.
 
 - Node.js 22.11 or newer
 - JDK 17 or newer (JDK 21 works)
+- Go 1.25 or newer and a Gemini API key for `backend/`
 - Android SDK with:
   - Platform 37 (`compileSdk 37`)
   - Build-Tools 37.0.0
@@ -55,18 +62,33 @@ the app will say so instead of pretending to listen.
 
 ## Quick start
 
+Start the backend first, in its own terminal:
+
+```bash
+cd VoiceApp/backend
+export GEMINI_API_KEY='your-key'
+go run .
+```
+
+Then the app:
+
 ```bash
 cd VoiceApp
 npm install
 npm start
 ```
 
-In a second terminal:
+In a third terminal:
 
 ```bash
 cd VoiceApp
 npx react-native run-android
 ```
+
+The backend defaults to `:8080`; see `backend/README.md` for models and curl tests.
+For an emulator the app already points at `http://10.0.2.2:8080`. On a physical
+device, change `BACKEND_BASE_URL` in `src/config.ts` to your computer's LAN address,
+for example `http://192.168.1.20:8080`.
 
 The first Gradle build runs React Native codegen, compiles the Kotlin TurboModules,
 and builds the debug APK. It can take a while on a small machine.
@@ -90,8 +112,17 @@ VoiceApp/
 ├── babel.config.js
 ├── metro.config.js
 ├── __tests__/
-│   └── utils.test.ts               # pure utility tests
+│   ├── utils.test.ts               # pure utility tests
+│   └── chat.test.ts                # chat client, fetch mocked
+├── backend/
+│   ├── main.go                     # Gemini client, HTTP server, shutdown
+│   ├── chat.go                     # POST /chat and GET /healthz
+│   ├── chat_test.go                # handler tests, stub model, no network
+│   └── README.md                   # how to run and test the server
 ├── src/
+│   ├── config.ts                   # backend base URL
+│   ├── api/
+│   │   └── chat.ts                 # POST /chat with timeout and abort
 │   ├── native/
 │   │   ├── NativeSpeechToText.ts   # codegen spec + types
 │   │   ├── NativeTextToSpeech.ts   # codegen spec + types
@@ -99,9 +130,10 @@ VoiceApp/
 │   │   └── TextToSpeech.ts         # typed JS facade + event names
 │   ├── hooks/
 │   │   ├── useSpeechToText.ts      # speech state machine
-│   │   └── useTextToSpeech.ts      # TTS state machine
+│   │   ├── useTextToSpeech.ts      # TTS state machine
+│   │   └── useVoiceAssistant.ts    # listening → thinking → speaking
 │   ├── screens/
-│   │   ├── SpeechToTextScreen.tsx
+│   │   ├── SpeechToTextScreen.tsx  # the assistant screen
 │   │   └── TextToSpeechScreen.tsx
 │   ├── navigation/
 │   │   ├── AppNavigator.tsx
@@ -122,7 +154,8 @@ VoiceApp/
 │   │   └── ProgressBar.tsx
 │   ├── types/
 │   │   ├── speech.ts
-│   │   └── tts.ts
+│   │   ├── tts.ts
+│   │   └── assistant.ts            # assistant phases and labels
 │   ├── utils/
 │   │   ├── numbers.ts              # clamp / step / ratio
 │   │   ├── text.ts                 # long-text chunking for TTS
@@ -159,7 +192,7 @@ VoiceApp/
 
 ```
 Screens
-  │  useSpeechToText / useTextToSpeech
+  │  useVoiceAssistant → useSpeechToText / useTextToSpeech
   ▼
 Typed JS facades  (src/native/SpeechToText.ts, TextToSpeech.ts)
   │  TurboModuleRegistry.getEnforcing(...)
@@ -177,6 +210,20 @@ Android platform
    android.speech.SpeechRecognizer
    android.speech.tts.TextToSpeech
 ```
+
+The assistant turn runs above those layers:
+
+```
+tap mic → SpeechRecognizer → final text
+        → POST /chat (Go backend) → Gemini reply
+        → TextToSpeech → spoken reply
+```
+
+`useVoiceAssistant` owns the turn. It listens for the final recognition result,
+shows `Thinking` while the HTTP request is in flight, then passes the answer to
+the existing TTS hook and shows `Speaking` until the engine reports completion.
+Stop aborts the request and either stops playback or asks the recogniser for its
+final result. Only one request is kept; a new turn cancels the previous one.
 
 React Native 0.82 and newer are New Architecture only. The native modules are
 therefore real TurboModules:
@@ -314,15 +361,21 @@ cd android
 
 ## What the two screens do
 
-### Speech to Text
+### Assistant
 
 - Starts and stops `SpeechRecognizer` through the TurboModule.
 - Shows partial text while speaking.
 - Appends final utterances to the transcript.
-- Preserves the returned script; it does not transliterate.
-- Provides copy and clear actions.
-- Explains missing service, missing permission and recogniser errors.
-- Shows an RMS volume bar while listening.
+- Sends each final utterance to `POST /chat` and shows the reply under the
+  transcript.
+- Speaks the reply through the device TTS engine.
+- Shows `Ready`, `Listening`, `Thinking`, `Speaking` or `Error` at the top.
+- Stop cancels a pending request, stops playback, or finalises the current
+  utterance.
+- Copy copies the transcript and the reply; Clear resets both.
+- Shows an RMS volume bar while listening and TTS progress while speaking.
+- Explains missing service, missing permission, recogniser errors and backend
+  failures.
 
 The screen deliberately has no language picker and no settings block. The module
 still accepts a language tag and the on-device, partial-result and continuous
@@ -362,10 +415,16 @@ These are Android platform limits, not unfinished UI:
    settings.
 8. **Word-level progress is optional.** Some engines never call `onRangeStart`, so
    the progress bar can stay at zero during playback.
-9. **No audio is saved.** There is no recording file, database, history or backend.
+9. **No audio is saved.** There is no recording file, database or conversation
+   history. The backend logs failed requests but stores nothing.
 10. **A device without a recognition service cannot use speech-to-text.** This is
     common on bare AOSP emulator images.
-11. **No always-on wake word.** The current app only listens after the user taps the
+11. **Only one turn per tap.** Continuous listening and automatic sending are not in
+    this version; the recogniser session ends after one utterance.
+12. **The reply is spoken in the engine's current language.** On an English device a
+    Hindi reply may be read by an English voice, or skipped. Language detection and
+    automatic voice switching come later.
+13. **No always-on wake word.** The current app only listens after the user taps the
     microphone. The extension point is documented below.
 
 ## Future wake-word component
@@ -428,6 +487,26 @@ output). The `<queries>` entry is already present; the engine itself must be ins
 
 Debug builds set `android:usesCleartextTraffic="true"` in
 `android/app/src/debug/AndroidManifest.xml`. Release builds do not.
+
+**"Cannot reach the assistant"**
+
+The backend is not running, the URL is wrong, or the phone cannot see the computer.
+Check `curl http://localhost:8080/healthz` on the computer. On an emulator the URL
+must be `http://10.0.2.2:8080`; on a physical device it must be the computer's LAN
+address in `src/config.ts`, with both on the same Wi-Fi. Release builds block plain
+HTTP.
+
+**Stuck on "Thinking"**
+
+`postChat` gives up after 30 seconds and shows an error instead. If it always runs
+out, check the backend log: a slow or overloaded model is the usual cause. The
+backend answers `503 high demand` from Gemini as an error message.
+
+**The reply appears but nothing is spoken**
+
+The TTS engine may be missing its voice data, or the reply language is not supported
+by the selected voice. Open the Text to Speech tab and check that the engine speaks.
+Also check that the media volume is up.
 
 **Gradle runs out of memory**
 

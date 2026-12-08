@@ -46,7 +46,7 @@ export function BottomTabNavigator() {
       <Tab.Screen
         name="SpeechToText"
         component={SpeechToTextScreen}
-        options={{tabBarLabel: 'Speech to Text', tabBarIcon: SpeechTabIcon}}
+        options={{tabBarLabel: 'Assistant', tabBarIcon: SpeechTabIcon}}
       />
       <Tab.Screen
         name="TextToSpeech"

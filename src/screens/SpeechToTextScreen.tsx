@@ -6,23 +6,26 @@ import {MicrophoneButton} from '../components/MicrophoneButton';
 import {ErrorBanner} from '../components/ErrorBanner';
 import {ProgressBar} from '../components/ProgressBar';
 import {Button} from '../components/Button';
-import {useSpeechToText} from '../hooks/useSpeechToText';
-import {SPEECH_STATUS_LABEL, type SpeechStatus} from '../types/speech';
+import {useVoiceAssistant} from '../hooks/useVoiceAssistant';
+import {
+  ASSISTANT_PHASE_LABEL,
+  type AssistantPhase,
+} from '../types/assistant';
 import {copyToClipboard} from '../utils/clipboard';
 import {clamp} from '../utils/numbers';
 import {colors, fontSize, radius, spacing} from '../theme/theme';
 
-const STATUS_TONE: Record<SpeechStatus, Tone> = {
+const PHASE_TONE: Record<AssistantPhase, Tone> = {
   idle: 'neutral',
   listening: 'active',
-  speechDetected: 'active',
-  processing: 'warning',
-  completed: 'success',
+  thinking: 'warning',
+  speaking: 'success',
   error: 'error',
 };
 
 export function SpeechToTextScreen() {
-  const speech = useSpeechToText();
+  const assistant = useVoiceAssistant();
+  const {speech, tts, phase, reply, error, thinking} = assistant;
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -34,8 +37,10 @@ export function SpeechToTextScreen() {
     };
   }, []);
 
+  const copyText = [speech.transcript, reply].filter(Boolean).join('\n\n');
+
   const handleCopy = () => {
-    copyToClipboard(speech.transcript);
+    copyToClipboard(copyText);
     setCopied(true);
     if (copyTimer.current) {
       clearTimeout(copyTimer.current);
@@ -44,16 +49,27 @@ export function SpeechToTextScreen() {
   };
 
   const volumeLevel = clamp((speech.volume + 2) / 12, 0, 1);
-  const canStop = speech.isActive || speech.status === 'processing';
-  const canClear = Boolean(speech.transcript || speech.partialText || speech.error);
+  const canStop =
+    thinking || speech.isActive || speech.status === 'processing' || tts.speaking;
+  const canClear = Boolean(speech.transcript || speech.partialText || reply || error);
+
+  const micLabel = thinking
+    ? 'Thinking'
+    : speech.starting
+      ? 'Starting'
+      : speech.isActive
+        ? 'Listening'
+        : tts.speaking
+          ? 'Speaking'
+          : 'Mic';
 
   return (
     <Screen>
       <View style={styles.titleRow}>
-        <Text style={styles.title}>Speech to Text</Text>
+        <Text style={styles.title}>Voice Assistant</Text>
         <StatusPill
-          label={SPEECH_STATUS_LABEL[speech.status]}
-          tone={STATUS_TONE[speech.status]}
+          label={ASSISTANT_PHASE_LABEL[phase]}
+          tone={PHASE_TONE[phase]}
         />
       </View>
 
@@ -66,24 +82,37 @@ export function SpeechToTextScreen() {
               <Text style={styles.partial}>{speech.partialText}</Text>
             ) : null}
           </Text>
-        ) : (
+        ) : reply ? null : (
           <Text style={styles.placeholder}>Press the mic and start speaking.</Text>
         )}
+
+        {reply ? (
+          <View style={styles.replyBlock}>
+            <Text style={styles.replyLabel}>Assistant</Text>
+            <Text style={styles.transcript} selectable>
+              {reply}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
-      {speech.isActive ? <ProgressBar value={volumeLevel} /> : null}
+      {speech.isActive ? (
+        <ProgressBar value={volumeLevel} />
+      ) : tts.speaking ? (
+        <ProgressBar value={tts.progress} />
+      ) : null}
 
-      {speech.error ? <ErrorBanner message={speech.error} /> : null}
+      {error ? <ErrorBanner message={error} /> : null}
 
       <View style={styles.controls}>
         <MicrophoneButton
           active={speech.isActive}
-          busy={speech.starting}
-          disabled={!speech.capabilities?.serviceAvailable}
-          onPress={speech.toggle}
-          label={speech.starting ? 'Starting' : speech.isActive ? 'Listening' : 'Mic'}
+          busy={thinking || speech.starting}
+          disabled={!speech.capabilities?.serviceAvailable || tts.speaking}
+          onPress={assistant.toggleMic}
+          label={micLabel}
         />
-        <Button label="Stop" onPress={speech.stop} disabled={!canStop} />
+        <Button label="Stop" onPress={assistant.stop} disabled={!canStop} />
       </View>
 
       <View style={styles.actionRow}>
@@ -91,12 +120,12 @@ export function SpeechToTextScreen() {
           label="Copy"
           variant="ghost"
           onPress={handleCopy}
-          disabled={!speech.transcript}
+          disabled={!copyText}
         />
         <Button
           label="Clear"
           variant="ghost"
-          onPress={speech.clear}
+          onPress={assistant.clearConversation}
           disabled={!canClear}
         />
         {copied ? <Text style={styles.copied}>Copied</Text> : null}
@@ -134,6 +163,18 @@ const styles = StyleSheet.create({
   placeholder: {
     color: colors.textDim,
     fontSize: fontSize.md,
+  },
+  replyBlock: {
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    gap: spacing.xs,
+  },
+  replyLabel: {
+    color: colors.textMuted,
+    fontSize: fontSize.xs,
+    fontWeight: '600',
   },
   controls: {
     flexDirection: 'row',
