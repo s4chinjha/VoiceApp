@@ -23,7 +23,7 @@ Verified on this machine:
 - The unit tests passed (`46 passed`): the pure utility modules, the chat client
   (with `fetch` mocked), the utterance joiner, the silence decision and the
   language helpers. No network is used by the tests.
-- The Go backend built, its 12 tests passed, and live `POST /chat` calls returned
+- The Go backend built, its 20 tests passed, and live `POST /chat` calls returned
   English and Hindi replies from Gemini using `gemini-3.5-flash-lite`.
 - The Android JavaScript bundle built with Metro.
 - The Kotlin speech/TTS managers, modules and packages compiled with Kotlin 2.2.0
@@ -69,7 +69,8 @@ Start the backend first, in its own terminal:
 
 ```bash
 cd VoiceApp/backend
-export GEMINI_API_KEY='your-key'
+cp .env.example .env
+# put your key in .env
 go run .
 ```
 

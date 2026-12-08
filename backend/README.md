@@ -16,9 +16,20 @@ tells the model which language the user spoke.
 
 ```bash
 cd backend
-export GEMINI_API_KEY='your-key-here'
+cp .env.example .env
+# open .env and put the key after GEMINI_API_KEY=
 go run .
 ```
+
+The server loads `.env` from the working directory at startup, so `go run .`
+inside `backend/` picks it up automatically. A key exported in the shell wins
+over the file, and a missing `.env` is not an error: the server then uses the
+real environment only, which is how it runs in CI. `.env` is ignored by git;
+`.env.example` is the tracked template.
+
+Supported syntax is deliberately small: `KEY=VALUE` lines, `#` comments, an
+optional `export ` prefix, and one pair of matching quotes around a value.
+There is no variable expansion and no inline-comment handling.
 
 The server listens on `:8080` and logs the model it is using.
 
@@ -74,8 +85,8 @@ unknown or missing tag adds no language line to the system prompt, so the model
 simply matches the text. The prompt also asks for short, plain sentences because
 the answer is read aloud.
 
-Unit tests, no key and no network (12 tests: handler, request validation,
-language forwarding and prompt text):
+Unit tests, no key and no network (20 tests: handler, request validation,
+language forwarding, prompt text and `.env` parsing):
 
 ```bash
 cd backend
@@ -94,8 +105,10 @@ Release builds do not, so a release build needs HTTPS.
 
 ## Common mistakes
 
-- **`GEMINI_API_KEY is not set`** — the shell that runs `go run .` does not have
-  the variable. `export` it in the same terminal.
+- **`GEMINI_API_KEY is not set`** — neither the environment nor `.env` had it.
+  Check that you are in `backend/` (that is where `.env` is read from) and that
+  the line is `GEMINI_API_KEY=...` with no spaces around `=`. A `.env` in the
+  parent directory is not read.
 - **429 or quota errors** — the free tier has per-minute and per-day limits. Wait,
   or set `GEMINI_MODEL` to a model your key can use.
 - **503 "experiencing high demand"** — the model itself is overloaded, not your

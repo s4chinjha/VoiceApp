@@ -20,9 +20,15 @@ import (
 const defaultModel = "gemini-3.5-flash-lite"
 
 func main() {
+	// A key exported in the shell wins over the file, and a missing file is
+	// fine, so the server still runs with a real environment only.
+	if err := loadDotEnv(".env"); err != nil {
+		log.Fatalf("load .env: %v", err)
+	}
+
 	apiKey := strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
 	if apiKey == "" {
-		log.Fatal("GEMINI_API_KEY is not set")
+		log.Fatal("GEMINI_API_KEY is not set; put it in backend/.env or export it")
 	}
 
 	model := strings.TrimSpace(os.Getenv("GEMINI_MODEL"))
