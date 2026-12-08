@@ -90,9 +90,17 @@ npx react-native run-android
 ```
 
 The backend defaults to `:8080`; see `backend/README.md` for models and curl tests.
-For an emulator the app already points at `http://10.0.2.2:8080`. On a physical
-device, change `BACKEND_BASE_URL` in `src/config.ts` to your computer's LAN address,
-for example `http://192.168.1.20:8080`.
+The app currently points at `http://127.0.0.1:8080`, which is the phone itself.
+For a physical device over USB, forward the backend port once per connection:
+
+```bash
+adb reverse tcp:8080 tcp:8080
+```
+
+Then the phone can reach the Go server with Wi-Fi off. For an emulator, change
+`BACKEND_BASE_URL` in `src/config.ts` to `http://10.0.2.2:8080`. For a physical
+device over Wi-Fi, use the computer's LAN address, for example
+`http://192.168.1.20:8080`, with both on the same network.
 
 The first Gradle build runs React Native codegen, compiles the Kotlin TurboModules,
 and builds the debug APK. It can take a while on a small machine.
@@ -533,10 +541,19 @@ Debug builds set `android:usesCleartextTraffic="true"` in
 **"Cannot reach the assistant"**
 
 The backend is not running, the URL is wrong, or the phone cannot see the computer.
-Check `curl http://localhost:8080/healthz` on the computer. On an emulator the URL
-must be `http://10.0.2.2:8080`; on a physical device it must be the computer's LAN
-address in `src/config.ts`, with both on the same Wi-Fi. Release builds block plain
-HTTP.
+Check `curl http://localhost:8080/healthz` on the computer. For a physical device
+over USB, run `adb reverse tcp:8080 tcp:8080` and keep
+`http://127.0.0.1:8080` in `src/config.ts`. For an emulator use
+`http://10.0.2.2:8080`; over Wi-Fi use the computer's LAN address, with both on
+the same network. Release builds block plain HTTP.
+
+**"The assistant is taking too long to answer"**
+
+The app gave up after 30 seconds before any response arrived. The usual cause is
+that the phone cannot reach the backend, not that the model is slow. Check the
+address in `src/config.ts` and, over USB, run `adb reverse tcp:8080 tcp:8080`.
+If the backend is reachable, check its log; a working model normally answers in
+about a second.
 
 **Stuck on "Thinking"**
 
@@ -566,6 +583,15 @@ change `SILENCE_MS` in `src/hooks/useVoiceAssistant.ts` and reload the bundle.
 The timer starts from a partial result, speech start or end of speech. If the
 recognition service sends none of these, nothing arms it. Watch the status; if it
 shows `Error`, the loop has already stopped and the mic must be tapped again.
+
+**"The connection to the recognition service was lost"**
+
+The speech service can unbind between turns, especially when the system freezes
+the Google app in the background. The manager ignores that error after it has
+already cancelled a session, and retries it while hands-free is on. If the message
+still appears, the service is genuinely unavailable; check the Google app / Speech
+Services, then look at `adb logcat -s SpeechRecognizerManager:V` for the error code
+and state.
 
 **It transcribes the assistant's own voice**
 

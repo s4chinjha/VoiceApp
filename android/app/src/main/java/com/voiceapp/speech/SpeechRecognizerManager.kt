@@ -62,6 +62,14 @@ class SpeechRecognizerManager(
 
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
+    // True from startListening() until a final result, an error we handle, or
+    // an explicit cancel/destroy. The platform can deliver callbacks from the
+    // previous session after we have already stopped it; those must not reach
+    // the UI or start another turn.
+    private var sessionActive = false
+    // Incremented whenever a recogniser is abandoned, so a late callback from
+    // the platform cannot be mistaken for the session that replaced it.
+    private var sessionId = 0
 
     private var requestedLanguageTag: String = ""
     private var wantPartialResults: Boolean = true
@@ -313,6 +321,11 @@ class SpeechRecognizerManager(
             userStopped = true
             continuous = false
             detectedLanguage = null
+            // Set this before cancel(): while the service connection is down,
+            // the platform reports ERROR_SERVER_DISCONNECTED in response to a
+            // cancel. That is not a failure the user needs to see.
+            sessionActive = false
+            sessionId += 1
             cancelScheduledRestart()
             val current = recognizer
             listening = false
@@ -366,14 +379,16 @@ class SpeechRecognizerManager(
         }
 
         recognizer = engine
-        engine.setRecognitionListener(listener)
+        engine.setRecognitionListener(SessionListener(++sessionId))
 
         return try {
+            sessionActive = true
             engine.startListening(buildIntent())
             listening = true
             true
         } catch (throwable: Throwable) {
             Log.e(TAG, "startListening failed", throwable)
+            sessionActive = false
             destroyQuietly(engine)
             recognizer = null
             listening = false
@@ -413,6 +428,11 @@ class SpeechRecognizerManager(
     }
 
     private fun destroyRecognizer() {
+        // destroy() shuts the client down through the system service. While the
+        // service is reconnecting, that shutdown is answered with
+        // ERROR_SERVER_DISCONNECTED, so the old session is invalidated first.
+        sessionActive = false
+        sessionId += 1
         listening = false
         val current = recognizer ?: return
         recognizer = null
@@ -429,16 +449,32 @@ class SpeechRecognizerManager(
 
     // -------------------------------------------------------------- listener
 
-    private val listener = object : RecognitionListener {
+    /**
+     * One listener per recogniser. The platform can deliver a callback from a
+     * recogniser that was already cancelled or destroyed; comparing [id] with
+     * the current [sessionId] drops it before it reaches the UI.
+     */
+    private inner class SessionListener(private val id: Int) : RecognitionListener {
+        private fun isCurrent(): Boolean = sessionActive && id == sessionId
+
         override fun onReadyForSpeech(params: Bundle?) {
+            if (!isCurrent()) {
+                return
+            }
             emitEvent(EVENT_READY, Arguments.createMap())
         }
 
         override fun onBeginningOfSpeech() {
+            if (!isCurrent()) {
+                return
+            }
             emitEvent(EVENT_SPEECH_DETECTED, Arguments.createMap())
         }
 
         override fun onRmsChanged(rmsdB: Float) {
+            if (!isCurrent()) {
+                return
+            }
             val now = System.currentTimeMillis()
             if (now - lastVolumeEmit < VOLUME_THROTTLE_MS) {
                 return
@@ -452,15 +488,26 @@ class SpeechRecognizerManager(
         override fun onBufferReceived(buffer: ByteArray?) = Unit
 
         override fun onEndOfSpeech() {
+            if (!isCurrent()) {
+                return
+            }
             listening = false
             emitEvent(EVENT_END_OF_SPEECH, Arguments.createMap())
         }
 
         override fun onError(error: Int) {
+            if (!isCurrent()) {
+                Log.i(TAG, "Ignoring error $error from an abandoned session")
+                return
+            }
             handleError(error)
         }
 
         override fun onResults(results: Bundle?) {
+            if (!isCurrent()) {
+                Log.i(TAG, "Ignoring a result from an abandoned session")
+                return
+            }
             handleResults(results)
         }
 
@@ -469,6 +516,9 @@ class SpeechRecognizerManager(
          * not part of the results bundle, so it has to be captured here.
          */
         override fun onLanguageDetection(results: Bundle) {
+            if (!isCurrent()) {
+                return
+            }
             val tag = results.getString(SpeechRecognizer.DETECTED_LANGUAGE)
             if (!tag.isNullOrBlank()) {
                 detectedLanguage = tag
@@ -476,7 +526,7 @@ class SpeechRecognizerManager(
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
-            if (!wantPartialResults) {
+            if (!isCurrent() || !wantPartialResults) {
                 return
             }
             val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -494,6 +544,11 @@ class SpeechRecognizerManager(
     }
 
     private fun handleResults(results: Bundle?) {
+        if (!sessionActive) {
+            Log.i(TAG, "Ignoring a result from a session that has already ended")
+            return
+        }
+        sessionActive = false
         listening = false
         consecutiveFailures = 0
 
@@ -523,14 +578,34 @@ class SpeechRecognizerManager(
     }
 
     private fun handleError(error: Int) {
+        Log.w(
+            TAG,
+            "onError $error (continuous=$continuous, userStopped=$userStopped, " +
+                "sessionActive=$sessionActive)",
+        )
         listening = false
 
+        // While the service connection is down, the platform answers cancel()
+        // and destroy() with ERROR_SERVER_DISCONNECTED. The session in question
+        // was already finished on purpose, so there is nothing to report.
+        if (!sessionActive) {
+            return
+        }
+        sessionActive = false
+
         val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
-            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+            error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
 
         if (recoverable && continuous && !userStopped) {
             consecutiveFailures += 1
-            emitEvent(EVENT_END_OF_SPEECH, Arguments.createMap())
+            // A dropped connection is a transport problem, not the end of an
+            // utterance. The next session usually reconnects, so retry instead
+            // of ending hands-free mode. Do not emit end-of-speech: the user
+            // did not finish speaking, and the timer should not finalise.
+            if (error != SpeechRecognizer.ERROR_SERVER_DISCONNECTED) {
+                emitEvent(EVENT_END_OF_SPEECH, Arguments.createMap())
+            }
             scheduleRestart()
             return
         }
