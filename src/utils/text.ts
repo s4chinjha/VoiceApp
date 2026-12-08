@@ -1,4 +1,18 @@
 /**
+ * Joins final utterances into one message for the assistant.
+ *
+ * Continuous recognition can deliver several finals before the user pauses, so
+ * they have to read as one sentence rather than as separate turns.
+ */
+export function appendUtterance(previous: string, next: string): string {
+  const clean = next.replace(/\s+/g, ' ').trim();
+  if (!clean) {
+    return previous;
+  }
+  return previous ? `${previous} ${clean}` : clean;
+}
+
+/**
  * Splits long text for Android TTS.
  *
  * TextToSpeech.getMaxSpeechInputLength() is 4000 characters; anything longer

@@ -20,8 +20,9 @@ Verified on this machine:
   `NativeSpeechToTextSpec.java` and `NativeTextToSpeechSpec.java` successfully.
 - `tsc --noEmit` passed with zero errors, using the real React Navigation 7.5.3 /
   7.22.1 type declarations.
-- The unit tests passed (`15 passed`): the pure utility modules plus the chat client,
-  with `fetch` mocked. No network is used by the tests.
+- The unit tests passed (`22 passed`): the pure utility modules, the chat client
+  (with `fetch` mocked), the utterance joiner and the silence decision. No network
+  is used by the tests.
 - The Go backend built, its 7 tests passed, and live `POST /chat` calls returned
   English and Hindi replies from Gemini using `gemini-3.5-flash-lite`.
 - The Android JavaScript bundle built with Metro.
@@ -158,7 +159,8 @@ VoiceApp/
 │   │   └── assistant.ts            # assistant phases and labels
 │   ├── utils/
 │   │   ├── numbers.ts              # clamp / step / ratio
-│   │   ├── text.ts                 # long-text chunking for TTS
+│   │   ├── text.ts                 # utterance joining / long-text chunking
+│   │   ├── silence.ts              # wait / finalise / send after silence
 │   │   └── clipboard.ts            # RN Clipboard wrapper
 │   └── theme/
 │       └── theme.ts                # colors, spacing, radii, font sizes
@@ -214,16 +216,19 @@ Android platform
 The assistant turn runs above those layers:
 
 ```
-tap mic → SpeechRecognizer → final text
-        → POST /chat (Go backend) → Gemini reply
-        → TextToSpeech → spoken reply
+tap mic → continuous SpeechRecognizer → text accumulates
+        → 2 s of silence → POST /chat (Go backend) → Gemini reply
+        → TextToSpeech → spoken reply → listening resumes
 ```
 
-`useVoiceAssistant` owns the turn. It listens for the final recognition result,
-shows `Thinking` while the HTTP request is in flight, then passes the answer to
-the existing TTS hook and shows `Speaking` until the engine reports completion.
-Stop aborts the request and either stops playback or asks the recogniser for its
-final result. Only one request is kept; a new turn cancels the previous one.
+`useVoiceAssistant` owns the turn. It starts the recogniser in continuous mode,
+accumulates finals, and runs a 2-second timer that every partial result, speech
+start and end-of-speech resets. When the timer fires it asks the recogniser for
+the final of any open utterance, then sends one request. The microphone is
+released before the reply is spoken, and listening starts again when the engine
+reports that playback finished. Stop ends the loop, aborts the request, stops
+playback, or finalises and sends what was heard. Only one request is kept; a new
+turn cancels the previous one.
 
 React Native 0.82 and newer are New Architecture only. The native modules are
 therefore real TurboModules:
@@ -363,23 +368,26 @@ cd android
 
 ### Assistant
 
-- Starts and stops `SpeechRecognizer` through the TurboModule.
-- Shows partial text while speaking.
-- Appends final utterances to the transcript.
-- Sends each final utterance to `POST /chat` and shows the reply under the
-  transcript.
+- Starts `SpeechRecognizer` in continuous mode and keeps it open across
+  utterances.
+- Shows partial text while speaking and appends finals to the transcript.
+- Waits for 2 seconds without new speech, then sends the accumulated text to
+  `POST /chat` and shows the reply under the transcript.
 - Speaks the reply through the device TTS engine.
+- Resumes listening after the reply finishes, so a conversation can continue
+  without tapping again.
 - Shows `Ready`, `Listening`, `Thinking`, `Speaking` or `Error` at the top.
-- Stop cancels a pending request, stops playback, or finalises the current
-  utterance.
+- Stop ends the hands-free loop: it cancels a pending request, stops playback,
+  or finalises and sends what was heard.
+- Tapping the mic while listening also stops the loop and sends.
 - Copy copies the transcript and the reply; Clear resets both.
 - Shows an RMS volume bar while listening and TTS progress while speaking.
 - Explains missing service, missing permission, recogniser errors and backend
   failures.
 
 The screen deliberately has no language picker and no settings block. The module
-still accepts a language tag and the on-device, partial-result and continuous
-flags; they use their defaults until a screen exposes them again.
+still accepts a language tag and the on-device and partial-result flags; they use
+their defaults until a screen exposes them again.
 
 ### Text to Speech
 
@@ -404,8 +412,8 @@ These are Android platform limits, not unfinished UI:
 3. **On-device language models are engine-managed.** The native module can request
    a model download on API 33+, but the current screen does not expose that action.
 4. **Continuous listening is emulated.** `SpeechRecognizer` has no continuous mode,
-   so the manager restarts after each utterance. The module supports it, but the
-   current screen starts one session per tap.
+   so the manager restarts after each utterance. The assistant runs in that mode and
+   adds its own 2-second silence timer on top.
 5. **TTS pause/resume does not exist.** `TextToSpeech` can stop, but it cannot pause
    and resume an utterance. The UI offers Stop only.
 6. **Voice gender is not exposed.** The voice list shows name, locale, quality,
@@ -419,8 +427,9 @@ These are Android platform limits, not unfinished UI:
    history. The backend logs failed requests but stores nothing.
 10. **A device without a recognition service cannot use speech-to-text.** This is
     common on bare AOSP emulator images.
-11. **Only one turn per tap.** Continuous listening and automatic sending are not in
-    this version; the recogniser session ends after one utterance.
+11. **The silence delay is fixed at 2 seconds.** It is not configurable yet, and a
+    long pause in the middle of a sentence sends the first half. A recognition error
+    ends the hands-free loop rather than restarting it automatically.
 12. **The reply is spoken in the engine's current language.** On an English device a
     Hindi reply may be read by an English voice, or skipped. Language detection and
     automatic voice switching come later.
@@ -507,6 +516,23 @@ backend answers `503 high demand` from Gemini as an error message.
 The TTS engine may be missing its voice data, or the reply language is not supported
 by the selected voice. Open the Text to Speech tab and check that the engine speaks.
 Also check that the media volume is up.
+
+**It sends before I finish talking**
+
+Any pause of 2 seconds ends the turn, by design. Speak without long pauses, or
+change `SILENCE_MS` in `src/hooks/useVoiceAssistant.ts` and reload the bundle.
+
+**It never sends**
+
+The timer starts from a partial result, speech start or end of speech. If the
+recognition service sends none of these, nothing arms it. Watch the status; if it
+shows `Error`, the loop has already stopped and the mic must be tapped again.
+
+**It transcribes the assistant's own voice**
+
+Listening resumes only after the TTS engine reports that playback finished. If an
+engine reports completion too early, some of the reply can be captured. Stop and
+lower the media volume; simultaneous listening during playback is not handled yet.
 
 **Gradle runs out of memory**
 

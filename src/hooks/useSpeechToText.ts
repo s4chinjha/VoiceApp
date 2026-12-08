@@ -77,27 +77,35 @@ function chooseLanguage(
   return '';
 }
 
-export type SpeechFinalResult = {
-  text: string;
-  /** Detected language on Android 14+, otherwise the requested tag. */
-  languageTag: string;
-};
+/**
+ * Everything the recogniser reports, in the order the screen can react to it.
+ * `final` is emitted even when the text is empty, because a stop request with
+ * no speech still ends the pending session.
+ */
+export type SpeechActivity =
+  | {type: 'ready'}
+  | {type: 'speechDetected'}
+  | {type: 'partial'; text: string}
+  | {type: 'endOfSpeech'}
+  | {type: 'final'; text: string; languageTag: string}
+  | {type: 'cancelled'}
+  | {type: 'error'; code: string; message: string};
 
 type UseSpeechToTextOptions = {
   /**
-   * Called once per final utterance, after the transcript has been updated.
-   * Kept in a ref so the native event listener never has to be re-registered
-   * when the caller passes a new function each render.
+   * Called for every recogniser event. Kept in a ref so the native listeners
+   * never have to be re-registered when the caller passes a new function each
+   * render.
    */
-  onFinalResult?: (result: SpeechFinalResult) => void;
+  onActivity?: (activity: SpeechActivity) => void;
 };
 
 export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
-  const onFinalResultRef = useRef(options.onFinalResult);
+  const onActivityRef = useRef(options.onActivity);
 
   useEffect(() => {
-    onFinalResultRef.current = options.onFinalResult;
-  }, [options.onFinalResult]);
+    onActivityRef.current = options.onActivity;
+  }, [options.onActivity]);
 
   const [capabilities, setCapabilities] = useState<SpeechCapabilities | null>(null);
   const [serviceLocales, setServiceLocales] = useState<SpeechLocale[]>([]);
@@ -152,34 +160,39 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
       onSpeechEvent(SpeechEvents.ready, () => {
         setError(null);
         setStatus('listening');
+        onActivityRef.current?.({type: 'ready'});
       }),
       onSpeechEvent<SpeechVolumePayload>(SpeechEvents.volume, payload => {
         setVolume(payload?.rms ?? 0);
       }),
       onSpeechEvent(SpeechEvents.speechDetected, () => {
         setStatus('speechDetected');
+        onActivityRef.current?.({type: 'speechDetected'});
       }),
       onSpeechEvent(SpeechEvents.endOfSpeech, () => {
         setVolume(0);
         setStatus('processing');
+        onActivityRef.current?.({type: 'endOfSpeech'});
       }),
       onSpeechEvent<SpeechPartialResultPayload>(SpeechEvents.partialResult, payload => {
-        setPartialText(payload?.text ?? '');
+        const text = payload?.text ?? '';
+        setPartialText(text);
+        onActivityRef.current?.({type: 'partial', text});
       }),
       onSpeechEvent<SpeechFinalResultPayload>(SpeechEvents.finalResult, payload => {
         const text = (payload?.text ?? '').trim();
+        const detectedLanguageTag = payload?.languageTag ?? '';
         if (text) {
           setTranscript(previous => (previous ? `${previous} ${text}` : text));
         }
         setPartialText('');
         setVolume(0);
         setStatus('completed');
-        if (text) {
-          onFinalResultRef.current?.({
-            text,
-            languageTag: payload?.languageTag ?? '',
-          });
-        }
+        onActivityRef.current?.({
+          type: 'final',
+          text,
+          languageTag: detectedLanguageTag,
+        });
       }),
       onSpeechEvent(SpeechEvents.cancelled, () => {
         // The host went to the background, or the session was dropped without
@@ -187,12 +200,19 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
         setPartialText('');
         setVolume(0);
         setStatus('idle');
+        onActivityRef.current?.({type: 'cancelled'});
       }),
       onSpeechEvent<SpeechErrorPayload>(SpeechEvents.error, payload => {
+        const message = payload?.message || 'Speech recognition reported an error.';
         setPartialText('');
         setVolume(0);
         setStatus('error');
-        setError(payload?.message || 'Speech recognition reported an error.');
+        setError(message);
+        onActivityRef.current?.({
+          type: 'error',
+          code: payload?.code ?? 'UNKNOWN',
+          message,
+        });
       }),
     ];
 
@@ -212,7 +232,7 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
     return deviceLocales[0]?.tag ?? '';
   }, [capabilities?.languagesQueryable, languageTag, manualLanguageTag, deviceLocales]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (startOptions: {continuous?: boolean} = {}) => {
     if (starting) {
       return;
     }
@@ -235,7 +255,7 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
         partialResults: partialResultsEnabled,
         preferOffline: onDeviceEnabled,
         useOnDevice: onDeviceEnabled && Boolean(capabilities?.onDeviceAvailable),
-        continuous,
+        continuous: startOptions.continuous ?? continuous,
       });
     } catch (caught) {
       setStatus('error');

@@ -50,7 +50,11 @@ export function SpeechToTextScreen() {
 
   const volumeLevel = clamp((speech.volume + 2) / 12, 0, 1);
   const canStop =
-    thinking || speech.isActive || speech.status === 'processing' || tts.speaking;
+    thinking ||
+    assistant.handsFree ||
+    speech.isActive ||
+    speech.status === 'processing' ||
+    tts.speaking;
   const canClear = Boolean(speech.transcript || speech.partialText || reply || error);
 
   const micLabel = thinking
@@ -83,7 +87,9 @@ export function SpeechToTextScreen() {
             ) : null}
           </Text>
         ) : reply ? null : (
-          <Text style={styles.placeholder}>Press the mic and start speaking.</Text>
+          <Text style={styles.placeholder}>
+            Tap the mic and start talking. It sends after a short pause.
+          </Text>
         )}
 
         {reply ? (

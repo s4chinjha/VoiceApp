@@ -1,4 +1,5 @@
-import {splitForSpeech} from '../src/utils/text';
+import {splitForSpeech, appendUtterance} from '../src/utils/text';
+import {decideSilenceAction} from '../src/utils/silence';
 import {clamp, ratio, roundToStep} from '../src/utils/numbers';
 
 describe('numbers', () => {
@@ -17,6 +18,42 @@ describe('numbers', () => {
     expect(ratio(50, 100)).toBe(0.5);
     expect(ratio(5, 0)).toBe(0);
     expect(ratio(200, 100)).toBe(1);
+  });
+});
+
+describe('appendUtterance', () => {
+  it('starts with the first final', () => {
+    expect(appendUtterance('', ' hello ')).toBe('hello');
+  });
+
+  it('joins a second final with one space', () => {
+    expect(appendUtterance('hello', 'there')).toBe('hello there');
+  });
+
+  it('collapses whitespace inside the new text', () => {
+    expect(appendUtterance('', 'one   two\nthree')).toBe('one two three');
+  });
+
+  it('ignores an empty final', () => {
+    expect(appendUtterance('hello', '   ')).toBe('hello');
+  });
+});
+
+describe('decideSilenceAction', () => {
+  it('waits when the recogniser is already finishing', () => {
+    expect(decideSilenceAction('processing', '')).toBe('wait');
+    expect(decideSilenceAction('processing', 'some words')).toBe('wait');
+  });
+
+  it('asks for a final when only a partial exists', () => {
+    expect(decideSilenceAction('listening', 'hello')).toBe('finalise');
+    expect(decideSilenceAction('speechDetected', 'hello')).toBe('finalise');
+  });
+
+  it('sends when nothing is open', () => {
+    expect(decideSilenceAction('listening', '   ')).toBe('send');
+    expect(decideSilenceAction('completed', 'hello')).toBe('send');
+    expect(decideSilenceAction('idle', '')).toBe('send');
   });
 });
 
