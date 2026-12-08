@@ -1,0 +1,4 @@
+# Local binary and secrets
+backend
+server
+.env
