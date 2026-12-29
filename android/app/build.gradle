@@ -8,9 +8,9 @@ apply plugin: "com.facebook.react"
  * autolinkLibrariesWithApp() links every native npm dependency that ships
  * Android code (react-native-screens, react-native-safe-area-context, ...).
  *
- * Our own TurboModules do not need anything here: the plugin reads
- * codegenConfig from package.json and generates the Kotlin/Java spec classes
- * from src/native/Native*.ts during the build.
+ * The speech TurboModules live in the workspace packages under packages/.
+ * Each package owns its codegenConfig and src/Native*.ts spec; the plugin
+ * generates their spec classes during the build.
  */
 react {
     autolinkLibrariesWithApp()

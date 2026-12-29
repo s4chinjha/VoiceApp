@@ -436,7 +436,8 @@ permission is granted and before `startListening` for normal and wake sessions,
 and ignores callback errors so playback coordination can never block capture.
 It does not call `beforeCapture` for the `bargeIn` monitor.
 
-Each package has its own `AudioSessionCoordinator` for microphone-owner tracking:
+The STT package keeps its own `AudioSessionCoordinator` for microphone-owner
+tracking:
 
 - the STT package records who owns the microphone (`SPEECH_RECOGNIZER` or
   `WAKE_WORD`);
