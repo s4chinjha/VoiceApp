@@ -10,11 +10,16 @@
     "typecheck": "tsc --noEmit",
     "clean:android": "cd android && ./gradlew clean"
   },
+  "workspaces": [
+    "packages/*"
+  ],
   "dependencies": {
     "@react-navigation/bottom-tabs": "^7.22.1",
     "@react-navigation/native": "^7.5.3",
     "react": "19.3.0",
     "react-native": "0.88.1",
+    "react-native-native-speech-to-text": "*",
+    "react-native-native-text-to-speech": "*",
     "react-native-safe-area-context": "^5.11.1",
     "react-native-screens": "^4.31.0"
   },
@@ -40,13 +45,5 @@
   },
   "engines": {
     "node": ">= 22.11.0"
-  },
-  "codegenConfig": {
-    "name": "VoiceAppSpecs",
-    "type": "modules",
-    "jsSrcsDir": "src/native",
-    "android": {
-      "javaPackageName": "com.voiceapp.specs"
-    }
   }
 }

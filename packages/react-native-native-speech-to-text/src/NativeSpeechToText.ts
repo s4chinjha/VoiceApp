@@ -1,12 +1,12 @@
 /**
  * TurboModule spec for Android speech recognition.
  *
- * This file is the contract between TypeScript and Kotlin. The React Native
+ * This file is the contract between TypeScript and Kotlin. React Native
  * codegen reads it at build time and generates:
  *
- *   android/app/build/generated/source/codegen/java/com/voiceapp/specs/NativeSpeechToTextSpec.java
+ *   android/build/generated/source/codegen/java/com/nativespeech/stt/specs/NativeSpeechToTextSpec.java
  *
- * The Kotlin class com.voiceapp.speech.SpeechToTextModule extends that
+ * The Kotlin class com.nativespeech.stt.SpeechToTextModule extends that
  * generated class, so any mismatch between this file and the Kotlin module is
  * a compile-time error rather than a runtime crash.
  *
@@ -60,9 +60,9 @@ export type StartListeningOptions = {
    */
   languageDetectionAllowedLanguages: Array<string>;
   /**
-   * Keep text-to-speech playing when this session starts. Used for the
-   * microphone that listens for an interruption while the reply is read aloud.
-   * A normal session always stops playback first.
+   * Marks this session as the interruption monitor that listens while a reply
+   * is read aloud. The host app should leave playback running for this
+   * session and stop playback before starting a normal session.
    */
   bargeIn: boolean;
   /**

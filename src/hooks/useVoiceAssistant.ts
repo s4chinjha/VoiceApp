@@ -139,7 +139,12 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
     wakeHandlerRef.current(activity);
   }, []);
 
-  const speech = useSpeechToText({onActivity, onBargeIn, onWake});
+  const speech = useSpeechToText({
+    onActivity,
+    onBargeIn,
+    onWake,
+    beforeCapture: stopTts,
+  });
   const {
     start: startSpeech,
     startMonitor: startBargeInMonitor,

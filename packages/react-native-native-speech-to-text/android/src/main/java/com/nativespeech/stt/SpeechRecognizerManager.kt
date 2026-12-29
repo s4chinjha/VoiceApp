@@ -1,4 +1,4 @@
-package com.voiceapp.speech
+package com.nativespeech.stt
 
 import android.Manifest
 import android.content.Intent
@@ -20,7 +20,6 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
-import com.voiceapp.audio.AudioSessionCoordinator
 import java.util.Locale
 import java.util.concurrent.Executor
 
@@ -75,8 +74,8 @@ class SpeechRecognizerManager(
     private var wantPartialResults: Boolean = true
     private var continuous: Boolean = false
     // True for the session that listens for an interruption while the reply is
-    // being read aloud. It is the only session allowed to start without
-    // silencing text to speech.
+    // being read aloud. The host app leaves playback running for this session
+    // and gets an unlimited retry budget for recoverable silence errors.
     private var bargeIn: Boolean = false
     // True for the in-app wake-word listener. Recoverable silence/timeout
     // errors restart quietly forever until it is cancelled or hears the wake
@@ -293,7 +292,6 @@ class SpeechRecognizerManager(
 
             AudioSessionCoordinator.beforeMicrophoneCapture(
                 AudioSessionCoordinator.MicOwner.SPEECH_RECOGNIZER,
-                keepTextToSpeech = bargeIn,
             )
 
             val started = startSession()

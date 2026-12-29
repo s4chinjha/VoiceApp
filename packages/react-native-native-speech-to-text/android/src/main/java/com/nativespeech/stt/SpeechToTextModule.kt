@@ -1,4 +1,4 @@
-package com.voiceapp.speech
+package com.nativespeech.stt
 
 import android.util.Log
 import com.facebook.react.bridge.LifecycleEventListener
@@ -6,13 +6,13 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
-import com.voiceapp.specs.NativeSpeechToTextSpec
+import com.nativespeech.stt.specs.NativeSpeechToTextSpec
 
 /**
  * TurboModule entry point for speech recognition.
  *
  * Extends the codegen-generated NativeSpeechToTextSpec, which is produced from
- * src/native/NativeSpeechToText.ts. The generated class is abstract and declares
+ * src/NativeSpeechToText.ts. The generated class is abstract and declares
  * one abstract method per spec method, so this file cannot drift from the
  * TypeScript contract without failing the build.
  *

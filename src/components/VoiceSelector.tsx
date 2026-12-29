@@ -1,5 +1,5 @@
 import React from 'react';
-import type {TtsVoice} from '../native/NativeTextToSpeech';
+import type {TtsVoice} from 'react-native-native-text-to-speech';
 import {SelectField} from './SelectField';
 
 type Props = {

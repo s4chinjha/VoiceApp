@@ -1,11 +1,10 @@
-package com.voiceapp.packages
+package com.nativespeech.tts
 
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
-import com.voiceapp.tts.TextToSpeechModule
 
 /** Registers the text-to-speech TurboModule. */
 class TtsPackage : BaseReactPackage() {

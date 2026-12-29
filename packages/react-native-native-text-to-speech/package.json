@@ -1,0 +1,35 @@
+{
+  "name": "react-native-native-text-to-speech",
+  "version": "0.1.0",
+  "description": "Android text-to-speech TurboModule for React Native with engine, language, and voice discovery.",
+  "main": "src/index.ts",
+  "react-native": "src/index.ts",
+  "types": "src/index.ts",
+  "source": "src/index.ts",
+  "files": [
+    "src",
+    "android/build.gradle",
+    "android/src",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "react-native",
+    "android",
+    "text-to-speech",
+    "tts",
+    "turbo-module"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "react-native": ">=0.82.0"
+  },
+  "codegenConfig": {
+    "name": "NativeTextToSpeechSpecs",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "com.nativespeech.tts.specs"
+    }
+  }
+}

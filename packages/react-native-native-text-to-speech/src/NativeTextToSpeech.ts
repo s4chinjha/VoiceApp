@@ -2,7 +2,7 @@
  * TurboModule spec for Android TextToSpeech.
  *
  * Generated Kotlin base class:
- *   com/voiceapp/specs/NativeTextToSpeechSpec.java
+ *   com/nativespeech/tts/specs/NativeTextToSpeechSpec.java
  *
  * Everything here mirrors what android.speech.tts.TextToSpeech can actually
  * report. Where Android has no API (for example voice gender) the field simply

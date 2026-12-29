@@ -1,0 +1,35 @@
+{
+  "name": "react-native-native-speech-to-text",
+  "version": "0.1.0",
+  "description": "Android speech recognition TurboModule for React Native with continuous recognition, partial results, and locale discovery.",
+  "main": "src/index.ts",
+  "react-native": "src/index.ts",
+  "types": "src/index.ts",
+  "source": "src/index.ts",
+  "files": [
+    "src",
+    "android/build.gradle",
+    "android/src",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "react-native",
+    "android",
+    "speech-to-text",
+    "speech-recognition",
+    "turbo-module"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "react-native": ">=0.82.0"
+  },
+  "codegenConfig": {
+    "name": "NativeSpeechToTextSpecs",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "com.nativespeech.stt.specs"
+    }
+  }
+}
