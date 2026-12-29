@@ -1,4 +1,4 @@
-package com.voiceapp.tts
+package com.nativespeech.tts
 
 import android.media.AudioAttributes
 import android.os.Build
@@ -14,7 +14,6 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
-import com.voiceapp.audio.AudioSessionCoordinator
 import java.util.Locale
 
 /**
@@ -63,12 +62,6 @@ class TextToSpeechManager(
 
     private var previewingVoiceName: String? = null
     private var savedVoice: Voice? = null
-
-    init {
-        // Text to speech must fall silent before any microphone capture, and
-        // JavaScript must learn about it so its playback state does not stick.
-        AudioSessionCoordinator.registerTextToSpeech { stopInternal(notify = true) }
-    }
 
     // ---------------------------------------------------------------- public
 
@@ -519,7 +512,6 @@ class TextToSpeechManager(
     fun release() {
         onMain {
             teardown()
-            AudioSessionCoordinator.unregisterTextToSpeech()
         }
     }
 

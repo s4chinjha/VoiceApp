@@ -2,8 +2,9 @@
 
 A bare React Native Android app that works as a voice assistant: speak into the
 microphone, the text goes to a small Go backend, Gemini answers, and the reply is
-read aloud. The UI is TypeScript and React Native. All audio work is done by Kotlin
-TurboModules that wrap the Android platform APIs (`SpeechRecognizer` and
+read aloud. The UI is TypeScript and React Native. All audio work is done by
+two local React Native packages under `packages/`, each containing a Kotlin
+TurboModule that wraps an Android platform API (`SpeechRecognizer` and
 `TextToSpeech`).
 
 There is no Expo, no cloud transcription, and no third-party speech library. The app
@@ -16,24 +17,33 @@ This is important, so it is stated up front.
 
 Verified on this machine:
 
-- React Native codegen ran against both spec files and produced
-  `NativeSpeechToTextSpec.java` and `NativeTextToSpeechSpec.java` successfully.
+- Both package Codegen configs ran against their spec files and produced
+  `com.nativespeech.stt.specs.NativeSpeechToTextSpec` and
+  `com.nativespeech.tts.specs.NativeTextToSpeechSpec` successfully.
+  `:react-native-native-speech-to-text:compileDebugKotlin` and
+  `:react-native-native-text-to-speech:compileDebugKotlin` both passed.
 - `tsc --noEmit` passed with zero errors, using the real React Navigation 7.5.3 /
   7.22.1 type declarations.
-- The unit tests passed (`90 passed`): the pure utility modules, the wake-word
-  parser, the sentence streamer, the server-sent-event parser, the chat client
-  (with `fetch` and `XMLHttpRequest` mocked), the utterance joiner, the silence
-  decision, the interruption/echo rules and the language helpers. No network is
-  used by the tests.
+- The unit tests passed (`99 passed` in 9 suites): the pure utility modules, the
+  wake-word parser, the sentence streamer, the server-sent-event parser, the
+  chat client (with `fetch` and `XMLHttpRequest` mocked), the utterance joiner,
+  the silence decision, the interruption/echo rules, the language helpers, the
+  two package facade suites, and the `useSpeechToText` test for `beforeCapture`
+  ordering. No network is used by the tests.
 - The Go backend built, its 23 tests passed, and live `POST /chat` calls returned
   English and Hindi replies from Gemini using `gemini-3.5-flash-lite`.
 - A live `POST /chat/stream` call returned Gemini's chunks incrementally; the
   first text arrived after about one second and every event was flushed before
   the next one.
-- The Android JavaScript bundle built with Metro.
-- The Kotlin speech/TTS managers, modules and packages compiled with Kotlin 2.2.0
-  against the real generated specs, the React Native 0.88.1 `react-android` AAR and
-  the Android 36 `android.jar`.
+- The Android JavaScript bundle built with Metro. `npx react-native config`
+  autolinked both packages, and the generated `PackageList.java` contains
+  `com.nativespeech.stt.SpeechPackage` and `com.nativespeech.tts.TtsPackage`.
+- Both package Android library modules compiled with Kotlin 2.2.0 against the
+  generated specs, the React Native 0.88.1 `react-android` AAR, and the Android
+  build SDK.
+- `./gradlew :app:compileDebugKotlin` passed after removing manual package
+  registration from `MainApplication.kt` and after removing the app's duplicate
+  package-visibility queries from its manifest.
 - After the wake-word changes, `./gradlew :app:compileDebugKotlin` passed and
   the regenerated spec contains `keepAlive` in `startListening` and
   `cancelWake()`. A fresh debug APK was built and installed on the physical
@@ -72,11 +82,15 @@ Verified on this machine:
   the wake session and opened a normal recognition session; `Stop` worked, and
   with wake off the mic opened normally and `Stop` returned to `Ready` without
   restarting wake listening.
-- `MainApplication.kt` compiled against React Native 0.88.1 plus stubs for the two
-  classes the React Native Gradle plugin generates at build time
-  (`ReactNativeApplicationEntryPoint`, `PackageList`).
+- `MainApplication.kt` compiles against React Native 0.88.1 and the generated
+  `PackageList` with both packages autolinked.
 
 Not performed / known issues:
+
+- **Package extraction hardware gap:** no debug APK was installed or exercised on
+  the physical device after extracting the packages. The build, Codegen,
+  autolinking, TypeScript, Jest, lint, bundle, and Go test checks passed; the
+  device checks listed above were run earlier against the in-app native modules.
 
 - Only a short, single-sentence reply was played on the device, so progressive
   audio across multiple sentences was not observed; the streaming parser and
@@ -102,9 +116,11 @@ Not performed / known issues:
 - **Step 7 audio cue evidence:** TTS synthesis for the `Hey` cue was logged right
   after wake detection, but audible playback was not independently recorded or
   measured.
-- **Step 7 test gap:** the hook flow in `useSpeechToText` / `useVoiceAssistant` has
-  no hook-level Jest test. The pure wake parser and the existing utility modules
-  are unit-tested; the hook flow was checked through UI state and device logs.
+- **Step 7 test gap:** before the package extraction, the hook flow in
+  `useSpeechToText` / `useVoiceAssistant` had no hook-level Jest test. The new
+  `speechPackageCoordination.test.tsx` covers `beforeCapture` ordering for normal,
+  wake, and barge-in sessions; the full assistant turn flow still relies on UI
+  state and device logs.
 - No emulator run happened. Some recognition services behave differently there.
 
 Run the commands below yourself to build and test on your device.
@@ -165,12 +181,13 @@ Then the phone can reach the Go server with Wi-Fi off. For an emulator, change
 device over Wi-Fi, use the computer's LAN address, for example
 `http://192.168.1.20:8080`, with both on the same network.
 
-The first Gradle build runs React Native codegen, compiles the Kotlin TurboModules,
-and builds the debug APK. It can take a while on a small machine.
+The first Gradle build runs React Native codegen for both packages, compiles the
+Kotlin TurboModules, and builds the debug APK. It can take a while on a small
+machine.
 
-A change to a `src/native/Native*.ts` spec or the Kotlin modules needs a new APK.
-Reloading the JavaScript bundle is not enough; the old APK does not have the new
-native methods.
+A change to either package's `src/Native*.ts` spec or its Kotlin modules needs a
+new APK. Reloading the JavaScript bundle is not enough; the old APK does not have
+the new native methods.
 
 If Metro serves a stale bundle:
 
@@ -185,7 +202,7 @@ VoiceApp/
 ├── App.tsx                         # SafeAreaProvider + NavigationContainer
 ├── index.js                        # AppRegistry entry point
 ├── app.json                        # component name: VoiceApp
-├── package.json                    # deps, scripts, codegenConfig
+├── package.json                    # deps, scripts, workspaces
 ├── jest.config.js                  # @react-native/jest-preset
 ├── tsconfig.json
 ├── babel.config.js
@@ -195,7 +212,47 @@ VoiceApp/
 │   ├── sse.test.ts                 # server-sent-event parser tests
 │   ├── bargeIn.test.ts             # interruption / echo decisions
 │   ├── wakeWord.test.ts            # "Siri" wake-word matcher tests
-│   └── chat.test.ts                # chat and stream clients, network mocked
+│   ├── language.test.ts            # language mode and voice-language rules
+│   ├── chat.test.ts                # chat and stream clients, network mocked
+│   └── speechPackageCoordination.test.tsx  # beforeCapture ordering
+├── packages/
+│   ├── react-native-native-speech-to-text/
+│   │   ├── package.json            # codegenConfig: NativeSpeechToTextSpecs
+│   │   ├── README.md
+│   │   ├── LICENSE
+│   │   ├── __tests__/
+│   │   │   └── SpeechToText.test.ts
+│   │   ├── src/
+│   │   │   ├── NativeSpeechToText.ts  # codegen spec + types
+│   │   │   ├── SpeechToText.ts        # typed facade + event names
+│   │   │   └── index.ts
+│   │   └── android/
+│   │       ├── build.gradle
+│   │       └── src/main/
+│   │           ├── AndroidManifest.xml
+│   │           └── java/com/nativespeech/stt/
+│   │               ├── AudioSessionCoordinator.kt
+│   │               ├── SpeechRecognizerManager.kt
+│   │               ├── SpeechToTextModule.kt
+│   │               └── SpeechPackage.kt
+│   └── react-native-native-text-to-speech/
+│       ├── package.json            # codegenConfig: NativeTextToSpeechSpecs
+│       ├── README.md
+│       ├── LICENSE
+│       ├── __tests__/
+│       │   └── TextToSpeech.test.ts
+│       ├── src/
+│       │   ├── NativeTextToSpeech.ts  # codegen spec + types
+│       │   ├── TextToSpeech.ts        # typed facade + event names
+│       │   └── index.ts
+│       └── android/
+│           ├── build.gradle
+│           └── src/main/
+│               ├── AndroidManifest.xml
+│               └── java/com/nativespeech/tts/
+│                   ├── TextToSpeechManager.kt
+│                   ├── TextToSpeechModule.kt
+│                   └── TtsPackage.kt
 ├── backend/
 │   ├── main.go                     # Gemini client, HTTP server, shutdown
 │   ├── chat.go                     # /chat, /chat/stream and /healthz
@@ -205,11 +262,6 @@ VoiceApp/
 │   ├── config.ts                   # backend base URL
 │   ├── api/
 │   │   └── chat.ts                 # /chat + /chat/stream with timeout and abort
-│   ├── native/
-│   │   ├── NativeSpeechToText.ts   # codegen spec + types
-│   │   ├── NativeTextToSpeech.ts   # codegen spec + types
-│   │   ├── SpeechToText.ts         # typed JS facade + event names
-│   │   └── TextToSpeech.ts         # typed JS facade + event names
 │   ├── hooks/
 │   │   ├── useSpeechToText.ts      # speech state machine, wake + interruption sessions
 │   │   ├── useTextToSpeech.ts      # TTS state machine
@@ -251,7 +303,8 @@ VoiceApp/
 │   └── theme/
 │       └── theme.ts                # colors, spacing, radii, font sizes
 ├── docs/superpowers/plans/
-│   └── 2026-12-29-wake-word-siri.md  # approved Step 7 design notes
+│   ├── 2026-12-29-wake-word-siri.md          # Step 7 design notes
+│   └── 2026-12-29-native-speech-packages.md  # package extraction plan
 └── android/
     ├── build.gradle                # RN 0.88.1 versions
     ├── settings.gradle             # plain React Native, no Expo plugin
@@ -264,18 +317,7 @@ VoiceApp/
             ├── res/values/strings.xml
             └── java/com/voiceapp/
                 ├── MainActivity.kt
-                ├── MainApplication.kt
-                ├── audio/
-                │   └── AudioSessionCoordinator.kt
-                ├── speech/
-                │   ├── SpeechRecognizerManager.kt
-                │   └── SpeechToTextModule.kt
-                ├── tts/
-                │   ├── TextToSpeechManager.kt
-                │   └── TextToSpeechModule.kt
-                └── packages/
-                    ├── SpeechPackage.kt
-                    └── TtsPackage.kt
+                └── MainApplication.kt
 ```
 
 ## Architecture
@@ -284,7 +326,7 @@ VoiceApp/
 Screens
   │  useVoiceAssistant → useSpeechToText / useTextToSpeech
   ▼
-Typed JS facades  (src/native/SpeechToText.ts, TextToSpeech.ts)
+Typed JS facades  (packages/.../src/SpeechToText.ts, TextToSpeech.ts)
   │  TurboModuleRegistry.getEnforcing(...)
   ▼
 Codegen-generated specs
@@ -344,8 +386,10 @@ active. Leaving the tab or backgrounding the app releases the microphone and
 cancels a pending cue.
 
 While the reply is read aloud, a second listening session starts after 700 ms.
-It is told to keep text-to-speech playing (`bargeIn: true`), which is the one
-exception to the microphone coordinator's rule. The recogniser hears the reply
+It uses `bargeIn: true`. `useVoiceAssistant` passes `stopTts` as
+`useSpeechToText`'s `beforeCapture` callback, which runs for normal and wake
+sessions but is skipped for the barge-in monitor so playback keeps running. The
+recogniser hears the reply
 through the speaker as well as the user, so `src/utils/bargeIn.ts` compares each
 partial result with the reply text. Two different words that are not in the reply
 count as an interruption; so does a short command such as "stop", "wait", "no",
@@ -374,9 +418,10 @@ engine is switched to that language before the reply is spoken.
 React Native 0.82 and newer are New Architecture only. The native modules are
 therefore real TurboModules:
 
-- `package.json` contains `codegenConfig`.
-- `src/native/Native*.ts` declares the contract.
-- The React Native Gradle Plugin generates the Java spec classes during the build.
+- Each package's `package.json` contains its own `codegenConfig`.
+- Each package's `src/Native*.ts` declares the contract.
+- The React Native Gradle Plugin generates the Java spec classes during each
+  library build.
 - The Kotlin modules extend the generated spec classes, so a TypeScript/Kotlin
   mismatch becomes a compile-time error instead of a runtime crash.
 
@@ -384,13 +429,21 @@ Native events are sent with `ReactContext.emitDeviceEvent()` and received with
 `DeviceEventEmitter`. This is a public React Native API that works in bridgeless
 mode. Event names are defined once in the two facade files.
 
-`AudioSessionCoordinator` is the single arbitration point for the microphone:
+Playback/recognition coordination lives in the host app so the two packages stay
+independent. `useVoiceAssistant` passes `stopTts` as the `beforeCapture` option
+to `useSpeechToText`. The hook keeps it in a ref, calls it after microphone
+permission is granted and before `startListening` for normal and wake sessions,
+and ignores callback errors so playback coordination can never block capture.
+It does not call `beforeCapture` for the `bargeIn` monitor.
 
-- before speech recognition starts, it stops any TTS playback;
-- it records who owns the microphone (`SPEECH_RECOGNIZER` or `WAKE_WORD`);
+Each package has its own `AudioSessionCoordinator` for microphone-owner tracking:
+
+- the STT package records who owns the microphone (`SPEECH_RECOGNIZER` or
+  `WAKE_WORD`);
 - the in-app wake listener runs through `SpeechRecognizerManager`, so it holds
   `SPEECH_RECOGNIZER`; `WAKE_WORD` is reserved for a future separate always-on
-  detector and the screen and recogniser manager do not need to change for it.
+  detector and the screen and recogniser manager do not need to change for it;
+- the TTS package has no coordinator and no reference to the STT package.
 
 ## How discovery works
 
@@ -421,8 +474,9 @@ exposes `getDeviceLocales()` and `getSupportedLocales()` for a future screen.
 
 `TextToSpeechManager` reads everything from the initialised engine:
 
-- `getEngines()` lists installed engines. The manifest `<queries>` entry for
-  `android.intent.action.TTS_SERVICE` is required for this on Android 11+.
+- `getEngines()` lists installed engines. The TTS package's manifest supplies
+  the `<queries>` entry for `android.intent.action.TTS_SERVICE`, required on
+  Android 11+.
 - `getLanguages()` uses `getAvailableLanguages()`, falling back to the locales in
   `getVoices()` when an engine does not populate the language set.
 - `getVoices(tag)` reports name, locale, quality, latency, network requirement and
@@ -437,14 +491,16 @@ Voice gender is not exposed by Android, so it is not displayed or invented.
 
 `android/app/src/main/AndroidManifest.xml` declares:
 
-- `android.permission.RECORD_AUDIO` — requested at runtime before the first
-  recognition session.
+- `android.permission.RECORD_AUDIO` — also contributed by the STT package
+  manifest, and requested at runtime before the first recognition session.
 - `android.permission.INTERNET` — needed by online recognition and the dev bundle.
 
-Package visibility queries:
+Package manifests provide the package-visibility queries:
 
-- `android.speech.RecognitionService` — lets the app see recognition services.
-- `android.intent.action.TTS_SERVICE` — lets `TextToSpeech.getEngines()` see engines.
+- the STT package declares `android.speech.RecognitionService` so the app can see
+  recognition services;
+- the TTS package declares `android.intent.action.TTS_SERVICE` so
+  `TextToSpeech.getEngines()` can see engines.
 
 No storage, contacts, location or background-service permissions are requested.
 
@@ -642,11 +698,12 @@ as the rest of the app:
 A future always-on detector outside the app would claim
 `AudioSessionCoordinator.MicOwner.WAKE_WORD` through
 `AudioSessionCoordinator.beforeMicrophoneCapture(...)` and release it before
-`SpeechRecognizerManager` starts. Because the coordinator stops TTS before
-capture and exposes `currentOwner()`, the detector and recogniser cannot hold the
-microphone by accident. That would also need a foreground service, a persistent
-notification, battery-usage handling and `RECORD_AUDIO` while in the background;
-none of that is included here.
+`SpeechRecognizerManager` starts. Because the STT package coordinator exposes
+`currentOwner()`, the detector and recogniser cannot hold the microphone by
+accident inside the package. The host app would still need to stop TTS before
+that capture through its own `beforeCapture` callback. That would also need a
+foreground service, a persistent notification, battery-usage handling and
+`RECORD_AUDIO` while in the background; none of that is included here.
 
 ## Troubleshooting
 
@@ -778,10 +835,10 @@ speech is playing.
 **The app goes quiet as soon as it starts speaking**
 
 Some engines stop their own playback when another component opens the microphone.
-The app asks the coordinator to leave TTS alone, but the engine can still do it.
-Use the `Interrupt` button instead, or set the media volume to a level where the
-recogniser can hear both. This is a device/engine limitation, not a JavaScript
-error.
+`useSpeechToText` skips `beforeCapture` for the barge-in monitor, so the app does
+not stop TTS itself, but the engine can still do it. Use the `Interrupt` button
+instead, or set the media volume to a level where the recogniser can hear both.
+This is a device/engine limitation, not a JavaScript error.
 
 **Gradle runs out of memory**
 
@@ -803,6 +860,11 @@ Runtime:
 - `@react-navigation/bottom-tabs` 7.22.1
 - `react-native-screens` 4.31.0
 - `react-native-safe-area-context` 5.11.1
+- `react-native-native-speech-to-text` 0.1.0 (local workspace)
+- `react-native-native-text-to-speech` 0.1.0 (local workspace)
+
+The two speech packages live under `packages/` and are linked by npm workspaces;
+they are not published to the npm registry yet.
 
 Nothing else is needed for speech, TTS, sliders, icons or clipboard. Sliders use
 `PanResponder`; icons are text glyphs; clipboard uses React Native's built-in
@@ -811,14 +873,15 @@ React Native removes it.
 
 ## Notes for maintainers
 
-- Change the native contract in `src/native/Native*.ts` first. Gradle regenerates the
-  spec and the Kotlin module stops compiling if it does not match.
-- Event names live in `src/native/SpeechToText.ts` and
-  `src/native/TextToSpeech.ts`. Keep the Kotlin constants in sync.
+- Change a native contract in its package's `src/Native*.ts` first. Gradle
+  regenerates the spec and the Kotlin module stops compiling if it does not match.
+- Event names live in each package's `src/SpeechToText.ts` or
+  `src/TextToSpeech.ts`. Keep the Kotlin constants in sync.
 - `SpeechRecognizer` must be created, started, stopped and destroyed on the main
   thread. The manager posts every public operation to the main looper.
-- Only one recognition session may exist at a time. `AudioSessionCoordinator` and
-  the manager's own restart logic enforce that.
-- Long TTS text is chunked in TypeScript (`splitForSpeech`) and queued with
-  `append = true`. Do not send a single string longer than
-  `TextToSpeech.getMaxSpeechInputLength()`.
+- Only one recognition session may exist at a time. The STT package's
+  `AudioSessionCoordinator` and the manager's own restart logic enforce that. The
+  host app stops TTS before capture through `beforeCapture`.
+- Long TTS text is chunked in the app hook (`splitForSpeech`) and queued with
+  `append = true`. The TTS package does not split text; callers must keep each
+  utterance below `TextToSpeech.getMaxSpeechInputLength()`.

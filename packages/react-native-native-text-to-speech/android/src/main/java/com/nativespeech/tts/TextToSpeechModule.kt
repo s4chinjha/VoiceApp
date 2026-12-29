@@ -1,11 +1,11 @@
-package com.voiceapp.tts
+package com.nativespeech.tts
 
 import android.util.Log
 import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.WritableMap
-import com.voiceapp.specs.NativeTextToSpeechSpec
+import com.nativespeech.tts.specs.NativeTextToSpeechSpec
 
 /**
  * TurboModule entry point for text to speech.

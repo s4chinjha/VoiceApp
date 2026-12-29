@@ -1,19 +1,17 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import type {
-  TtsEngine,
-  TtsInitResult,
-  TtsLanguage,
-  TtsVoice,
-} from '../native/NativeTextToSpeech';
 import {
   TextToSpeech,
   TtsEvents,
   onTtsEvent,
+  type TtsEngine,
   type TtsErrorPayload,
+  type TtsInitResult,
+  type TtsLanguage,
   type TtsPreviewFinishedPayload,
   type TtsProgressPayload,
   type TtsUtterancePayload,
-} from '../native/TextToSpeech';
+  type TtsVoice,
+} from 'react-native-native-text-to-speech';
 import {ratio} from '../utils/numbers';
 import {splitForSpeech} from '../utils/text';
 

@@ -1,15 +1,16 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {PermissionsAndroid} from 'react-native';
-import type {SpeechCapabilities, SpeechLocale} from '../native/NativeSpeechToText';
 import {
   SpeechToText,
   SpeechEvents,
   onSpeechEvent,
+  type SpeechCapabilities,
   type SpeechErrorPayload,
   type SpeechFinalResultPayload,
+  type SpeechLocale,
   type SpeechPartialResultPayload,
   type SpeechVolumePayload,
-} from '../native/SpeechToText';
+} from 'react-native-native-speech-to-text';
 import type {SpeechStatus} from '../types/speech';
 
 function describeSpeechError(error: unknown): string {
@@ -120,12 +121,19 @@ type UseSpeechToTextOptions = {
    * normal screen state until the wake word is detected.
    */
   onWake?: (activity: SpeechActivity) => void;
+  /**
+   * Runs right before a normal or wake-word capture starts, once microphone
+   * permission is granted. The host app uses it to stop playback. Errors are
+   * ignored so playback coordination never blocks capture.
+   */
+  beforeCapture?: () => void;
 };
 
 export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
   const onActivityRef = useRef(options.onActivity);
   const onBargeInRef = useRef(options.onBargeIn);
   const onWakeRef = useRef(options.onWake);
+  const beforeCaptureRef = useRef(options.beforeCapture);
   // True while the native session is the interruption monitor. Its events are
   // forwarded to `onBargeIn` instead of changing the listening UI.
   const monitorRef = useRef(false);
@@ -150,6 +158,18 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
   useEffect(() => {
     onWakeRef.current = options.onWake;
   }, [options.onWake]);
+
+  useEffect(() => {
+    beforeCaptureRef.current = options.beforeCapture;
+  }, [options.beforeCapture]);
+
+  const runBeforeCapture = useCallback(() => {
+    try {
+      beforeCaptureRef.current?.();
+    } catch {
+      // Playback coordination must not prevent microphone capture.
+    }
+  }, []);
 
   const [capabilities, setCapabilities] = useState<SpeechCapabilities | null>(null);
   const [serviceLocales, setServiceLocales] = useState<SpeechLocale[]>([]);
@@ -394,6 +414,7 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
         return;
       }
 
+      runBeforeCapture();
       setPartialText('');
       setStatus('listening');
       await SpeechToText.startListening({
@@ -420,6 +441,7 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
     effectiveLanguage,
     onDeviceEnabled,
     partialResultsEnabled,
+    runBeforeCapture,
     starting,
   ]);
 
@@ -499,6 +521,7 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
           return 'failed';
         }
 
+        runBeforeCapture();
         await SpeechToText.startListening({
           languageTag: startOptions.languageTag ?? effectiveLanguage,
           partialResults: false,
@@ -526,7 +549,7 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
         return 'failed';
       }
     },
-    [effectiveLanguage],
+    [effectiveLanguage, runBeforeCapture],
   );
 
   /** Stops the wake-word listener quietly, with no cancellation event. */

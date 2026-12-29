@@ -13,6 +13,11 @@ android/.cxx/
 android/app/.cxx/
 android/local.properties
 android/.idea/
+packages/*/android/build/
+packages/*/android/.gradle/
+packages/*/android/.cxx/
+packages/*/android/local.properties
+packages/*/android/.idea/
 *.hprof
 *.iml
 
