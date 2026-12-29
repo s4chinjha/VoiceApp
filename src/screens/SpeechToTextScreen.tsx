@@ -64,8 +64,8 @@ export function SpeechToTextScreen() {
   const wakeDetail = !assistant.wakeEnabled
     ? 'Off — tap Mic to ask.'
     : assistant.wakeListening
-      ? 'Listening for “Jarvis”.'
-      : 'Say “Jarvis” to start a question.';
+      ? 'Listening for “Siri”.'
+      : 'Say “Siri” to start a question.';
 
   const micLabel = tts.speaking
     ? 'Interrupt'
@@ -96,11 +96,11 @@ export function SpeechToTextScreen() {
 
       <View style={styles.wakeRow}>
         <View style={styles.wakeText}>
-          <Text style={styles.wakeTitle}>Wake word: Jarvis</Text>
+          <Text style={styles.wakeTitle}>Wake word: Siri</Text>
           <Text style={styles.wakeSubtitle}>{wakeDetail}</Text>
         </View>
         <Switch
-          accessibilityLabel="Wake word Jarvis"
+          accessibilityLabel="Wake word Siri"
           value={assistant.wakeEnabled}
           onValueChange={assistant.setWakeEnabled}
           trackColor={{false: colors.borderStrong, true: colors.primary}}

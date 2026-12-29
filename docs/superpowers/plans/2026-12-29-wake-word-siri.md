@@ -1,16 +1,16 @@
-# In-app wake word "Jarvis"
+# In-app wake word "Siri"
 
 ## Goal
 
 While the Assistant screen is open and the wake-word switch is on, listen for the
-exact word **"Jarvis"**. When heard:
+exact word **"Siri"**. When heard:
 
 1. Stop wake listening.
 2. Speak the short cue **"Hey"** with the existing device TTS.
 3. Wait for the cue to finish.
-4. If the same utterance had words after "Jarvis", send those words as the
+4. If the same utterance had words after "Siri", send those words as the
    question. Otherwise listen for the question with the existing recogniser.
-5. After the reply finishes, return to waiting for **"Jarvis"**.
+5. After the reply finishes, return to waiting for **"Siri"**.
 
 The **Mic** button still starts a question without the wake word, and the
 **Stop** button still stops the current reply/question. The switch turns wake
@@ -23,7 +23,7 @@ This uses the same Android `SpeechRecognizer` and `TextToSpeech` wrappers.
 ## Design decisions
 
 - **Detection is done in JavaScript** from recogniser final results, using a pure
-  helper `src/utils/wakeWord.ts`. It matches the whole Latin word `jarvis`
+  helper `src/utils/wakeWord.ts`. It matches the whole Latin word `siri`
   case-insensitively, ignoring surrounding punctuation, and returns any text
   after it as the question.
 - **Wake listening uses the existing recogniser in a filtered session.** Like the
@@ -41,7 +41,7 @@ This uses the same Android `SpeechRecognizer` and `TextToSpeech` wrappers.
 - **The cue uses the existing TTS queue** (`speak("Hey")`) and a small state
   machine waits for speaking to start and then finish. It does not arm the
   barge-in monitor.
-- **UI:** a `Wake word: Jarvis` switch on the Assistant screen, on by default,
+- **UI:** a `Wake word: Siri` switch on the Assistant screen, on by default,
   plus a waiting phase/status and a short helper line. The Assistant screen
   passes navigation focus into the hook; the hook also tracks app foreground
   state with `AppState`.
@@ -50,10 +50,11 @@ This uses the same Android `SpeechRecognizer` and `TextToSpeech` wrappers.
 
 1. `src/utils/wakeWord.ts` (new)
    - `detectWakeWord(text): {detected: boolean; question: string}`.
-   - `WAKE_WORD = 'Jarvis'`.
+   - `WAKE_WORD = 'Siri'`.
 2. `__tests__/wakeWord.test.ts` (new)
    - Tests exact detection, case/punctuation, trailing question extraction,
-     prefix "hey Jarvis", no substring match, empty/other text, Hindi text.
+     prefix "Hey Siri", no substring match, rejection of the previous wake
+     word, empty/other text and Hindi text.
 3. `src/native/NativeSpeechToText.ts`, `SpeechToText.ts`
    - Add `keepAlive: boolean` to `StartListeningOptions`.
    - Add `cancelWake(): void`.
@@ -89,5 +90,5 @@ This uses the same Android `SpeechRecognizer` and `TextToSpeech` wrappers.
 9. Verification
    - `npx tsc --noEmit`, `npx jest`, `npm run lint`, `./gradlew
      :app:compileDebugKotlin`, rebuild/install APK, device test speaking
-     "Jarvis", "Jarvis <question>", interruption, tab/background release, and
+     "Siri", "Siri <question>", interruption, tab/background release, and
      switching the wake switch off. Report only observed results.

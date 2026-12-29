@@ -13,7 +13,7 @@ export type AssistantPhase =
 
 export const ASSISTANT_PHASE_LABEL: Record<AssistantPhase, string> = {
   idle: 'Ready',
-  waiting: 'Say Jarvis',
+  waiting: 'Say Siri',
   listening: 'Listening',
   thinking: 'Thinking',
   speaking: 'Speaking',

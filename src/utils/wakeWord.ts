@@ -1,12 +1,12 @@
 /**
  * In-app wake-word matching.
  *
- * The wake word is the whole Latin word "Jarvis" at the start of an utterance,
+ * The wake word is the whole Latin word "Siri" at the start of an utterance,
  * optionally after a short greeting such as "hey". The recogniser may add
  * punctuation, so surrounding punctuation is ignored. Any words after it are
- * returned as the question, letting "Jarvis, what is ..." work in one breath.
+ * returned as the question, letting "Siri, what is ..." work in one breath.
  */
-export const WAKE_WORD = 'Jarvis';
+export const WAKE_WORD = 'Siri';
 
 export type WakeDetection = {
   detected: boolean;
@@ -15,7 +15,7 @@ export type WakeDetection = {
 
 const LEADING_NOISE = /^[\s"'([{*-]+/;
 const GREETING = /^(?:hey|ok|okay)(?![A-Za-z0-9'])/i;
-const WAKE = /^jarvis(?![A-Za-z0-9'])/i;
+const WAKE = /^siri(?![A-Za-z0-9'])/i;
 const TRAILING_PREFIX_PUNCTUATION = /^[\s,.;:!?।\-–—]+/;
 
 export function detectWakeWord(text: string): WakeDetection {

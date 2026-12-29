@@ -20,7 +20,7 @@ Verified on this machine:
   `NativeSpeechToTextSpec.java` and `NativeTextToSpeechSpec.java` successfully.
 - `tsc --noEmit` passed with zero errors, using the real React Navigation 7.5.3 /
   7.22.1 type declarations.
-- The unit tests passed (`89 passed`): the pure utility modules, the wake-word
+- The unit tests passed (`90 passed`): the pure utility modules, the wake-word
   parser, the sentence streamer, the server-sent-event parser, the chat client
   (with `fetch` and `XMLHttpRequest` mocked), the utterance joiner, the silence
   decision, the interruption/echo rules and the language helpers. No network is
@@ -38,6 +38,11 @@ Verified on this machine:
   the regenerated spec contains `keepAlive` in `startListening` and
   `cancelWake()`. A fresh debug APK was built and installed on the physical
   SM-E156B; Metro served the matching JavaScript bundle.
+- The wake word was renamed to `Siri` with updated parser tests, UI labels and
+  documentation. The parser tests cover `Siri`, `Hey Siri`, trailing questions,
+  longer words and rejection of the previous wake word. The Step 7 device check
+  below was run before the rename, so spoken `Siri` activation and the renamed
+  labels have not yet been rechecked on hardware.
 - `./gradlew :app:assembleDebug` passed earlier in the project, and that APK was
   installed on a physical SM-E156B (Android 16), where the assistant loop has been
   used across several hands-free turns.
@@ -50,19 +55,19 @@ Verified on this machine:
   final transcript to the first TTS audio was about 6.3 s on that turn: 2 s of
   fixed silence wait, about 3.9 s for the backend/Gemini first reply, and about
   0.4 s for voice setup and synthesis.
-- **Step 7 device check (SM-E156B, Android 16, 29 Dec 2026):** the Assistant
-  launched with the `Wake word: Jarvis` switch on by default, status `Say Jarvis`
-  and helper text `Listening for “Jarvis”.` The wake listener restarted quietly
-  through repeated `SPEECH_TIMEOUT` / `NO_SPEECH_DETECTED` / `SERVER_DISCONNECTED`
-  results every 5–6 seconds with no error banner and no failure-cap stop.
-  Saying `Jarvis` and then asking a follow-up question produced the reply
-  `This is twenty twenty-four.`, and the screen returned to `Say Jarvis`. Logs
-  showed TTS synthesis for the `Hey` cue after the wake final, and Google TTS
-  played the replies. Switching the wake switch off cancelled the recogniser and stopped
-  wake restarts; switching it back on resumed them. Switching to the Text to
-  Speech tab logged `onCancel` and `onMicrophoneCloseRequested` with no new
-  session until returning to Assistant. Sending the app to the background also
-  closed the microphone and returned to wake listening in the foreground.
+- **Step 7 device check (SM-E156B, Android 16, 29 Dec 2026, before the rename):**
+  the Assistant launched with the wake switch on by default, a waiting status
+  and wake helper text. The wake listener restarted quietly through repeated
+  `SPEECH_TIMEOUT` / `NO_SPEECH_DETECTED` / `SERVER_DISCONNECTED` results every
+  5–6 seconds with no error banner and no failure-cap stop. Saying the wake word
+  and then asking a follow-up question produced the reply
+  `This is twenty twenty-four.`, and the screen returned to the waiting state.
+  Logs showed TTS synthesis for the `Hey` cue after the wake final, and Google TTS
+  played the replies. Switching the wake switch off cancelled the recogniser and
+  stopped wake restarts; switching it back on resumed them. Switching to the
+  Text to Speech tab logged `onCancel` and `onMicrophoneCloseRequested` with no
+  new session until returning to Assistant. Sending the app to the background
+  also closed the microphone and returned to wake listening in the foreground.
 - **Manual controls after Step 7:** tapping `Mic` while wake was on cancelled
   the wake session and opened a normal recognition session; `Stop` worked, and
   with wake off the mic opened normally and `Stop` returned to `Ready` without
@@ -83,15 +88,15 @@ Not performed / known issues:
 - **Known Step 6 issue:** when wake mode is off, a reply still returns to
   hands-free listening as before. If the user stays silent, repeated
   `ERROR_NO_MATCH` restarts can leave the screen showing "No speech was
-  recognised." When wake mode is on, the app returns to waiting for `Jarvis`
+  recognised." When wake mode is on, the app returns to waiting for `Siri`
   instead and this message does not appear.
-- **Step 7 hardware gap:** the pure parser handles `"Jarvis, <question>"` in one
+- **Step 7 hardware gap:** the pure parser handles `"Siri, <question>"` in one
   utterance, but that path has not been confirmed on the physical device yet.
-  In one device attempt the recogniser stopped after `Jarvis` (about 0.8 s of
-  speech), so the cue played and the following question was captured as a
-  separate utterance. In the next one-breath attempt the recogniser reported
-  `onStartOfSpeech` / `onEndOfSpeech` but returned an empty final result and
-  `NO_SPEECH_DETECTED`, so no wake event reached JavaScript. Earlier two-step
+  In one device attempt before the rename the recogniser stopped after the wake
+  word (about 0.8 s of speech), so the cue played and the following question was
+  captured as a separate utterance. In the next one-breath attempt the recogniser
+  reported `onStartOfSpeech` / `onEndOfSpeech` but returned an empty final result
+  and `NO_SPEECH_DETECTED`, so no wake event reached JavaScript. Earlier two-step
   output also showed recogniser word order (`2 + 2 what is`), which the app sent
   exactly as returned.
 - **Step 7 audio cue evidence:** TTS synthesis for the `Hey` cue was logged right
@@ -189,7 +194,7 @@ VoiceApp/
 │   ├── utils.test.ts               # pure utility and sentence-stream tests
 │   ├── sse.test.ts                 # server-sent-event parser tests
 │   ├── bargeIn.test.ts             # interruption / echo decisions
-│   ├── wakeWord.test.ts            # "Jarvis" wake-word matcher tests
+│   ├── wakeWord.test.ts            # "Siri" wake-word matcher tests
 │   └── chat.test.ts                # chat and stream clients, network mocked
 ├── backend/
 │   ├── main.go                     # Gemini client, HTTP server, shutdown
@@ -240,13 +245,13 @@ VoiceApp/
 │   │   ├── sse.ts                  # server-sent-event parser
 │   │   ├── silence.ts              # wait / finalise / send after silence
 │   │   ├── bargeIn.ts              # interruption and echo decisions
-│   │   ├── wakeWord.ts             # "Jarvis" detection and trailing question
+│   │   ├── wakeWord.ts             # "Siri" detection and trailing question
 │   │   ├── language.ts             # mode, detection and voice-language rules
 │   │   └── clipboard.ts            # RN Clipboard wrapper
 │   └── theme/
 │       └── theme.ts                # colors, spacing, radii, font sizes
 ├── docs/superpowers/plans/
-│   └── 2026-12-29-wake-word-jarvis.md  # approved Step 7 design notes
+│   └── 2026-12-29-wake-word-siri.md  # approved Step 7 design notes
 └── android/
     ├── build.gradle                # RN 0.88.1 versions
     ├── settings.gradle             # plain React Native, no Expo plugin
@@ -299,14 +304,14 @@ Android platform
 The assistant turn runs above those layers:
 
 ```
-waiting for wake → keepAlive SpeechRecognizer session → "Jarvis" detected
+waiting for wake → keepAlive SpeechRecognizer session → "Siri" detected
                  → cancel wake quietly → speak "Hey" → wait for cue to finish
                  → trailing question, or one normal listening turn
                  → POST /chat/stream (Go backend, with language)
                  → Gemini streams the reply → on-screen text grows
                  → each finished sentence is queued to TextToSpeech
                  → a second session listens for an interruption while it plays
-                 → wake enabled: return to waiting for "Jarvis"
+                 → wake enabled: return to waiting for "Siri"
                    wake off: listening resumes after the reply
 
 tap mic → continuous SpeechRecognizer → text accumulates
@@ -326,13 +331,13 @@ what was heard. Only one request is kept; a new turn cancels the previous one.
 
 The wake listener is a separate continuous recogniser session with `keepAlive:
 true`. Its events go to an `onWake` callback instead of changing the transcript
-or listening status. `src/utils/wakeWord.ts` matches a whole Latin `jarvis` token
+or listening status. `src/utils/wakeWord.ts` matches a whole Latin `siri` token
 at the start of the final result, with an optional greeting such as `hey`, and
 returns any trailing words as the question. Non-matching finals are ignored while
 the native session continues. When the wake word matches, `cancelWake()` drops the
 session quietly, the existing TTS engine says `Hey`, and the cue-completion effect
 either sends the trailing question or opens one normal listening turn. After the
-reply, wake-enabled mode returns to waiting for `Jarvis`; wake-off mode keeps the
+reply, wake-enabled mode returns to waiting for `Siri`; wake-off mode keeps the
 previous hands-free behavior. The listener runs only when the Assistant tab is
 focused, the app is in the foreground, the wake switch is on, and no turn is
 active. Leaving the tab or backgrounding the app releases the microphone and
@@ -507,10 +512,10 @@ cd android
 
 - Offers `Auto` (Android 14+), `English` and `हिन्दी` chips; the choice applies to
   recognition, the backend reply and the spoken voice.
-- Has a `Wake word: Jarvis` switch, on by default. While enabled, focused and in
-  the foreground it listens for `Jarvis` and shows `Say Jarvis`. Saying `Jarvis`
+- Has a `Wake word: Siri` switch, on by default. While enabled, focused and in
+  the foreground it listens for `Siri` and shows `Say Siri`. Saying `Siri`
   triggers the spoken cue `Hey`, then the question (or trailing words after
-  `Jarvis`). Turning the switch off keeps manual mic use and shows
+  `Siri`). Turning the switch off keeps manual mic use and shows
   `Off — tap Mic to ask.`
 - Starts `SpeechRecognizer` in continuous mode and keeps it open across
   utterances.
@@ -520,14 +525,14 @@ cd android
 - Speaks the reply sentence by sentence through the device TTS engine, queuing
   each sentence so the next one does not cut off the one being read. A Hindi
   danda (`।`) counts as the end of a sentence.
-- With wake mode on, returns to waiting for `Jarvis` after the reply finishes.
+- With wake mode on, returns to waiting for `Siri` after the reply finishes.
   With wake mode off, resumes listening after the reply as before so a
   conversation can continue without tapping again.
 - Stops the reply and starts listening when you talk over it. The mic monitors
   playback after 700 ms and ignores text that repeats the reply, so the app does
   not interrupt itself. While speaking, the mic button is labelled `Interrupt`;
   tapping it does the same thing when the recogniser cannot hear over the voice.
-- Shows `Ready`, `Say Jarvis`, `Listening`, `Thinking`, `Speaking` or `Error`
+- Shows `Ready`, `Say Siri`, `Listening`, `Thinking`, `Speaking` or `Error`
   at the top.
 - Stop ends the current turn or hands-free loop: it cancels a pending request,
   stops playback, or finalises and sends what was heard. While idle and only
@@ -602,7 +607,7 @@ These are Android platform limits, not unfinished UI:
 15. **The wake word works only inside the app.** It listens only while the
     Assistant tab is focused, the app is in the foreground and the wake switch is
     on. Leaving the tab or backgrounding the app releases the microphone. There is
-    no always-on background service. The matching is an exact Latin `jarvis`
+    no always-on background service. The matching is an exact Latin `siri`
     token (optionally after a short greeting), not a phonetic or Hindi detector,
     and the recogniser itself restarts about every 5–6 seconds when nobody is
     speaking.
@@ -617,7 +622,7 @@ as the rest of the app:
   Navigation focus comes from `useIsFocused()` and foreground state comes from
   `AppState`.
 - `src/utils/wakeWord.ts` is a pure JavaScript matcher with unit tests. It checks
-  the start of the recognised utterance for the whole word `jarvis`, allows a
+  the start of the recognised utterance for the whole word `siri`, allows a
   short greeting such as `hey`, and returns the trailing words as the question.
   Keeping this parser separate makes punctuation, case and one-utterance handling
   testable without hardware.
