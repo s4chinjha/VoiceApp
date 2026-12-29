@@ -13,6 +13,7 @@ import {
   type RecognitionOptions,
 } from '../utils/language';
 import {decideSilenceAction} from '../utils/silence';
+import {bargeInDecision, isStopCommand} from '../utils/bargeIn';
 import {appendUtterance, createSentenceStream} from '../utils/text';
 import {useSpeechToText, type SpeechActivity} from './useSpeechToText';
 import {useTextToSpeech} from './useTextToSpeech';
@@ -25,6 +26,10 @@ import {useTextToSpeech} from './useTextToSpeech';
  * the phone.
  */
 const SILENCE_MS = 2000;
+// Give playback a moment to settle before opening the interruption monitor.
+// Starting at the same instant as the first word saves little and makes the
+// recogniser more likely to report the engine's own audio.
+const BARGE_IN_DELAY_MS = 700;
 
 function describeChatError(error: unknown): string {
   if (error instanceof ChatError) {
@@ -72,6 +77,16 @@ export function useVoiceAssistant() {
   // Language the TTS engine is already set to, so a turn does not switch it
   // again for every reply.
   const voiceLanguageRef = useRef('');
+  // Reply text as it arrives, read by the echo filter while speaking.
+  const replyRef = useRef('');
+  // A bare "stop" was heard. Its final result is the same command, not a new
+  // question, so drop it instead of sending it to the backend.
+  const discardStopFinalRef = useRef(false);
+  // Mirrors of the speaking state for timers that are already running.
+  const ttsSpeakingRef = useRef(false);
+  // True from the first sentence of an assistant reply until playback ends.
+  // Keeps a preview from the other tab from arming the interruption monitor.
+  const assistantSpeakingRef = useRef(false);
 
   /**
    * Stable dispatcher. `useSpeechToText` registers its native listeners once,
@@ -81,10 +96,18 @@ export function useVoiceAssistant() {
   const onActivity = useCallback((activity: SpeechActivity) => {
     activityRef.current(activity);
   }, []);
+  const bargeInRef = useRef<(activity: SpeechActivity) => void>(() => {});
+  const onBargeIn = useCallback((activity: SpeechActivity) => {
+    bargeInRef.current(activity);
+  }, []);
 
-  const speech = useSpeechToText({onActivity});
+  const speech = useSpeechToText({onActivity, onBargeIn});
   const {
     start: startSpeech,
+    startMonitor: startBargeInMonitor,
+    adopt: adoptBargeIn,
+    adoptFinal: adoptBargeInFinal,
+    stopMonitor: stopBargeInMonitor,
     stop: stopSpeech,
     cancel: cancelSpeech,
     clear: clearSpeech,
@@ -92,6 +115,10 @@ export function useVoiceAssistant() {
     status: speechStatus,
     error: speechError,
   } = speech;
+
+  useEffect(() => {
+    ttsSpeakingRef.current = ttsSpeaking;
+  }, [ttsSpeaking]);
 
   useEffect(() => {
     statusRef.current = speechStatus;
@@ -177,6 +204,7 @@ export function useVoiceAssistant() {
       setThinking(true);
       setAssistantError(null);
       setReply('');
+      replyRef.current = '';
 
       // Switch the voice while the request is in flight instead of afterwards.
       const voiceReady = ensureVoiceLanguage(language);
@@ -200,6 +228,7 @@ export function useVoiceAssistant() {
               return;
             }
             beginReply();
+            assistantSpeakingRef.current = true;
             setThinking(false);
           }
           await appendReply(sentence);
@@ -212,6 +241,7 @@ export function useVoiceAssistant() {
           language: language || undefined,
           onDelta(delta) {
             answer += delta;
+            replyRef.current = answer;
             setReply(answer);
             sentences.push(delta).forEach(enqueue);
           },
@@ -233,6 +263,7 @@ export function useVoiceAssistant() {
         }
 
         setReply(finished);
+        replyRef.current = finished;
         setAwaitingSpeech(true);
       } catch (caught) {
         setThinking(false);
@@ -313,6 +344,7 @@ export function useVoiceAssistant() {
     (activity: SpeechActivity) => {
       switch (activity.type) {
         case 'speechDetected':
+          discardStopFinalRef.current = false;
           partialRef.current = '';
           resetSilenceTimer();
           break;
@@ -331,6 +363,18 @@ export function useVoiceAssistant() {
           break;
 
         case 'final': {
+          // A bare stop command interrupted the reply; its final is the same
+          // command, so it must not become the next question.
+          if (discardStopFinalRef.current) {
+            discardStopFinalRef.current = false;
+            const finalText = activity.text.trim() || partialRef.current.trim();
+            if (!finalText || isStopCommand(finalText)) {
+              partialRef.current = '';
+              clearSilenceTimer();
+              break;
+            }
+          }
+
           // Some engines return an empty final after a stop; keep the partial
           // rather than silently dropping the sentence.
           const text = activity.text.trim() || partialRef.current.trim();
@@ -382,6 +426,101 @@ export function useVoiceAssistant() {
   }, [handleActivity]);
 
   /**
+   * The interruption monitor heard something while the reply was playing.
+   * Ignore the app's own voice, otherwise stop the old reply and turn the
+   * same recogniser session into the next listening turn.
+   */
+  const handleBargeIn = useCallback(
+    (activity: SpeechActivity) => {
+      if (activity.type !== 'partial' && activity.type !== 'final') {
+        return;
+      }
+      if (!handsFreeRef.current) {
+        return;
+      }
+      const heard = activity.text.trim();
+      if (!heard || bargeInDecision(heard, replyRef.current) !== 'interrupt') {
+        return;
+      }
+
+      assistantSpeakingRef.current = false;
+      setAwaitingSpeech(false);
+      setThinking(false);
+      setAssistantError(null);
+      cancelPending();
+      clearSilenceTimer();
+      awaitingFinalRef.current = false;
+      pendingRef.current = '';
+      partialRef.current = '';
+      turnLanguageRef.current = '';
+
+      // Stop the old reply before the new words are processed. The stream is
+      // aborted, so `endReply` in the old turn has nothing left to speak.
+      stopTts();
+
+      // A bare "stop" or "रुको" is not a question. Keep listening, but drop
+      // its final result so the command is not sent to the model.
+      const commandOnly = isStopCommand(heard);
+      if (activity.type === 'partial') {
+        discardStopFinalRef.current = commandOnly;
+        adoptBargeIn(commandOnly ? '' : heard);
+      } else if (commandOnly) {
+        discardStopFinalRef.current = false;
+        adoptBargeIn('');
+      } else {
+        discardStopFinalRef.current = false;
+        adoptBargeInFinal(heard, activity.languageTag);
+      }
+    },
+    [
+      adoptBargeIn,
+      adoptBargeInFinal,
+      cancelPending,
+      clearSilenceTimer,
+      stopTts,
+    ],
+  );
+
+  useEffect(() => {
+    bargeInRef.current = handleBargeIn;
+  }, [handleBargeIn]);
+
+  /**
+   * Arm the interruption monitor shortly after the reply starts playing. Only
+   * the assistant's own reply in the hands-free loop is monitored; a preview
+   * from the Text to Speech tab must not open the microphone.
+   */
+  useEffect(() => {
+    if (!ttsSpeaking || !assistantSpeakingRef.current || !handsFreeRef.current) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (
+        !ttsSpeakingRef.current ||
+        !assistantSpeakingRef.current ||
+        !handsFreeRef.current
+      ) {
+        return;
+      }
+      startBargeInMonitor(languageOptionsRef.current);
+    }, BARGE_IN_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [startBargeInMonitor, ttsSpeaking]);
+
+  /**
+   * Playback ended, failed, or was stopped. Do not leave the interruption
+   * monitor holding the microphone; a normal session starts below when the
+   * hands-free loop is still on.
+   */
+  useEffect(() => {
+    if (ttsSpeaking) {
+      return;
+    }
+    assistantSpeakingRef.current = false;
+    stopBargeInMonitor();
+  }, [stopBargeInMonitor, ttsSpeaking]);
+
+  /**
    * `speak` resolves once the chunks are queued, not when the last word has
    * been spoken. Wait for the engine's speaking flag to drop, then listen
    * again if the hands-free loop is still on.
@@ -425,11 +564,21 @@ export function useVoiceAssistant() {
     pendingRef.current = '';
     partialRef.current = '';
     turnLanguageRef.current = '';
+    assistantSpeakingRef.current = false;
+    discardStopFinalRef.current = false;
+    stopBargeInMonitor();
     if (ttsSpeaking) {
       stopTts();
     }
     await startSpeech({continuous: true, ...languageOptionsRef.current});
-  }, [cancelPending, clearSilenceTimer, startSpeech, stopTts, ttsSpeaking]);
+  }, [
+    cancelPending,
+    clearSilenceTimer,
+    startSpeech,
+    stopBargeInMonitor,
+    stopTts,
+    ttsSpeaking,
+  ]);
 
   const startHandsFree = useCallback(async () => {
     handsFreeRef.current = true;
@@ -498,6 +647,8 @@ export function useVoiceAssistant() {
     clearSilenceTimer();
     cancelPending();
     setThinking(false);
+    assistantSpeakingRef.current = false;
+    stopBargeInMonitor();
 
     if (ttsSpeaking) {
       stopTts();
@@ -518,12 +669,20 @@ export function useVoiceAssistant() {
     flushPending,
     speechActive,
     speechStatus,
+    stopBargeInMonitor,
     stopSpeech,
     stopTts,
     ttsSpeaking,
   ]);
 
   const toggleMic = useCallback(async () => {
+    // While the reply is playing, the mic is an interruption button: stop the
+    // reply and start listening for what the user wants instead.
+    if (ttsSpeaking) {
+      await startHandsFree();
+      return;
+    }
+
     const active = speechActive || speechStatus === 'processing';
 
     // `handsFreeRef` also covers the short gap between the recogniser's final
@@ -545,7 +704,7 @@ export function useVoiceAssistant() {
       return;
     }
 
-    if (thinking || ttsSpeaking) {
+    if (thinking) {
       return;
     }
 
@@ -575,6 +734,10 @@ export function useVoiceAssistant() {
     pendingRef.current = '';
     partialRef.current = '';
     turnLanguageRef.current = '';
+    replyRef.current = '';
+    assistantSpeakingRef.current = false;
+    discardStopFinalRef.current = false;
+    stopBargeInMonitor();
     if (ttsSpeaking) {
       stopTts();
     }
@@ -583,6 +746,7 @@ export function useVoiceAssistant() {
     cancelPending,
     clearSilenceTimer,
     clearSpeech,
+    stopBargeInMonitor,
     stopTts,
     ttsSpeaking,
   ]);

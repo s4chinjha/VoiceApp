@@ -59,6 +59,12 @@ export type StartListeningOptions = {
    * meaningful together with `languageDetection`.
    */
   languageDetectionAllowedLanguages: Array<string>;
+  /**
+   * Keep text-to-speech playing when this session starts. Used for the
+   * microphone that listens for an interruption while the reply is read aloud.
+   * A normal session always stops playback first.
+   */
+  bargeIn: boolean;
 };
 
 export interface Spec extends TurboModule {
@@ -74,6 +80,11 @@ export interface Spec extends TurboModule {
   stopListening(): void;
   /** Drop the current utterance without a final result. */
   cancelListening(): void;
+  /**
+   * Drop an interruption-listening session without emitting a cancelled event.
+   * Used when playback ends and a normal session is about to take over.
+   */
+  cancelBargeIn(): void;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeSpeechToText');

@@ -75,4 +75,8 @@ export const SpeechToText = {
   cancelListening(): void {
     NativeSpeechToText.cancelListening();
   },
+
+  cancelBargeIn(): void {
+    NativeSpeechToText.cancelBargeIn();
+  },
 };

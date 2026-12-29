@@ -109,14 +109,31 @@ type UseSpeechToTextOptions = {
    * render.
    */
   onActivity?: (activity: SpeechActivity) => void;
+  /**
+   * Events from the interruption monitor that listens while the reply is read
+   * aloud. They are kept away from the normal screen state until the caller
+   * adopts the session.
+   */
+  onBargeIn?: (activity: SpeechActivity) => void;
 };
 
 export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
   const onActivityRef = useRef(options.onActivity);
+  const onBargeInRef = useRef(options.onBargeIn);
+  // True while the native session is the interruption monitor. Its events are
+  // forwarded to `onBargeIn` instead of changing the listening UI.
+  const monitorRef = useRef(false);
+  // Incremented whenever a monitor is replaced or dropped. A late native
+  // start rejection must not clear a newer monitor.
+  const monitorIdRef = useRef(0);
 
   useEffect(() => {
     onActivityRef.current = options.onActivity;
   }, [options.onActivity]);
+
+  useEffect(() => {
+    onBargeInRef.current = options.onBargeIn;
+  }, [options.onBargeIn]);
 
   const [capabilities, setCapabilities] = useState<SpeechCapabilities | null>(null);
   const [serviceLocales, setServiceLocales] = useState<SpeechLocale[]>([]);
@@ -169,30 +186,54 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
   useEffect(() => {
     const subscriptions = [
       onSpeechEvent(SpeechEvents.ready, () => {
+        if (monitorRef.current) {
+          return;
+        }
         setError(null);
         setStatus('listening');
         onActivityRef.current?.({type: 'ready'});
       }),
       onSpeechEvent<SpeechVolumePayload>(SpeechEvents.volume, payload => {
+        if (monitorRef.current) {
+          return;
+        }
         setVolume(payload?.rms ?? 0);
       }),
       onSpeechEvent(SpeechEvents.speechDetected, () => {
+        if (monitorRef.current) {
+          return;
+        }
         setStatus('speechDetected');
         onActivityRef.current?.({type: 'speechDetected'});
       }),
       onSpeechEvent(SpeechEvents.endOfSpeech, () => {
+        if (monitorRef.current) {
+          return;
+        }
         setVolume(0);
         setStatus('processing');
         onActivityRef.current?.({type: 'endOfSpeech'});
       }),
       onSpeechEvent<SpeechPartialResultPayload>(SpeechEvents.partialResult, payload => {
         const text = payload?.text ?? '';
+        if (monitorRef.current) {
+          onBargeInRef.current?.({type: 'partial', text});
+          return;
+        }
         setPartialText(text);
         onActivityRef.current?.({type: 'partial', text});
       }),
       onSpeechEvent<SpeechFinalResultPayload>(SpeechEvents.finalResult, payload => {
         const text = (payload?.text ?? '').trim();
         const detectedLanguageTag = payload?.languageTag ?? '';
+        if (monitorRef.current) {
+          onBargeInRef.current?.({
+            type: 'final',
+            text,
+            languageTag: detectedLanguageTag,
+          });
+          return;
+        }
         if (text) {
           setTranscript(previous => (previous ? `${previous} ${text}` : text));
         }
@@ -208,6 +249,12 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
       onSpeechEvent(SpeechEvents.cancelled, () => {
         // The host went to the background, or the session was dropped without
         // a final result. The microphone is already released natively.
+        if (monitorRef.current) {
+          monitorRef.current = false;
+          monitorIdRef.current += 1;
+          onBargeInRef.current?.({type: 'cancelled'});
+          return;
+        }
         setPartialText('');
         setVolume(0);
         setStatus('idle');
@@ -215,6 +262,16 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
       }),
       onSpeechEvent<SpeechErrorPayload>(SpeechEvents.error, payload => {
         const message = payload?.message || 'Speech recognition reported an error.';
+        if (monitorRef.current) {
+          monitorRef.current = false;
+          monitorIdRef.current += 1;
+          onBargeInRef.current?.({
+            type: 'error',
+            code: payload?.code ?? 'UNKNOWN',
+            message,
+          });
+          return;
+        }
         setPartialText('');
         setVolume(0);
         setStatus('error');
@@ -229,6 +286,16 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
 
     return () => {
       subscriptions.forEach(subscription => subscription.remove());
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (monitorRef.current) {
+        monitorRef.current = false;
+        monitorIdRef.current += 1;
+        SpeechToText.cancelBargeIn();
+      }
     };
   }, []);
 
@@ -247,6 +314,8 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
     if (starting) {
       return;
     }
+    monitorRef.current = false;
+    monitorIdRef.current += 1;
     setStarting(true);
     setError(null);
     try {
@@ -270,6 +339,7 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
         languageDetection: startOptions.languageDetection ?? false,
         languageDetectionAllowedLanguages:
           startOptions.languageDetectionAllowedLanguages ?? [],
+        bargeIn: false,
       });
     } catch (caught) {
       setStatus('error');
@@ -285,6 +355,91 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
     partialResultsEnabled,
     starting,
   ]);
+
+  /**
+   * Starts the interruption monitor: a continuous session that runs while the
+   * reply is read aloud. The native side keeps text-to-speech playing; events
+   * go to `onBargeIn` instead of the listening state until `adopt` is called.
+   */
+  const startMonitor = useCallback(
+    async (startOptions: SpeechStartOptions = {}) => {
+      if (monitorRef.current) {
+        return;
+      }
+      const id = monitorIdRef.current + 1;
+      monitorIdRef.current = id;
+      monitorRef.current = true;
+      try {
+        await SpeechToText.startListening({
+          languageTag: startOptions.languageTag ?? effectiveLanguage,
+          partialResults: true,
+          preferOffline: false,
+          useOnDevice: false,
+          continuous: true,
+          languageDetection: startOptions.languageDetection ?? false,
+          languageDetectionAllowedLanguages:
+            startOptions.languageDetectionAllowedLanguages ?? [],
+          bargeIn: true,
+        });
+      } catch {
+        // No interruption detection for this reply. Playback continues, and the
+        // mic and Stop buttons still work.
+        if (monitorIdRef.current === id) {
+          monitorRef.current = false;
+        }
+      }
+    },
+    [effectiveLanguage],
+  );
+
+  /** Turns the monitor into the normal session, keeping the audio it has. */
+  const adopt = useCallback((heard: string) => {
+    monitorRef.current = false;
+    monitorIdRef.current += 1;
+    setStatus('listening');
+    setError(null);
+    setStarting(false);
+    if (heard) {
+      setPartialText(heard);
+      onActivityRef.current?.({type: 'partial', text: heard});
+    }
+  }, []);
+
+  /** Adopts a monitor whose utterance already ended with a final result. */
+  const adoptFinal = useCallback((text: string, detectedLanguageTag: string) => {
+    monitorRef.current = false;
+    monitorIdRef.current += 1;
+    const trimmed = text.trim();
+    if (trimmed) {
+      setTranscript(previous => (previous ? `${previous} ${trimmed}` : trimmed));
+    }
+    setPartialText('');
+    setVolume(0);
+    setStatus('completed');
+    setError(null);
+    setStarting(false);
+    onActivityRef.current?.({
+      type: 'final',
+      text: trimmed,
+      languageTag: detectedLanguageTag,
+    });
+  }, []);
+
+  /**
+   * Ends the monitor without telling the screen about a cancellation.
+   *
+   * `monitorRef` deliberately stays set until the next normal `start` or
+   * `adopt`. A result that was already on its way when the monitor was
+   * cancelled is then still filtered as possible echo instead of turning into
+   * a normal final and being sent to the backend.
+   */
+  const stopMonitor = useCallback(() => {
+    if (!monitorRef.current) {
+      return;
+    }
+    monitorIdRef.current += 1;
+    SpeechToText.cancelBargeIn();
+  }, []);
 
   const stop = useCallback(() => {
     setStatus('processing');
@@ -302,10 +457,15 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
     // Do not leave the recogniser running while the UI claims to be idle.
     // A session that is finalising after Stop is dropped too, so a late final
     // result cannot refill a cleared screen or start a new turn.
-    if (
+    if (monitorRef.current) {
+      monitorRef.current = false;
+      monitorIdRef.current += 1;
+      SpeechToText.cancelBargeIn();
+    } else if (
       status === 'listening' ||
       status === 'speechDetected' ||
-      status === 'processing'
+      status === 'processing' ||
+      status === 'completed'
     ) {
       SpeechToText.cancelListening();
     }
@@ -366,6 +526,10 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
     setContinuous,
     refresh,
     start,
+    startMonitor,
+    adopt,
+    adoptFinal,
+    stopMonitor,
     stop,
     cancel,
     clear,

@@ -20,10 +20,11 @@ Verified on this machine:
   `NativeSpeechToTextSpec.java` and `NativeTextToSpeechSpec.java` successfully.
 - `tsc --noEmit` passed with zero errors, using the real React Navigation 7.5.3 /
   7.22.1 type declarations.
-- The unit tests passed (`63 passed`): the pure utility modules, the sentence
+- The unit tests passed (`80 passed`): the pure utility modules, the sentence
   streamer, the server-sent-event parser, the chat client (with `fetch` and
-  `XMLHttpRequest` mocked), the utterance joiner, the silence decision and the
-  language helpers. No network is used by the tests.
+  `XMLHttpRequest` mocked), the utterance joiner, the silence decision, the
+  interruption/echo rules and the language helpers. No network is used by the
+  tests.
 - The Go backend built, its 23 tests passed, and live `POST /chat` calls returned
   English and Hindi replies from Gemini using `gemini-3.5-flash-lite`.
 - A live `POST /chat/stream` call returned Gemini's chunks incrementally; the
@@ -33,19 +34,40 @@ Verified on this machine:
 - The Kotlin speech/TTS managers, modules and packages compiled with Kotlin 2.2.0
   against the real generated specs, the React Native 0.88.1 `react-android` AAR and
   the Android 36 `android.jar`.
-- `./gradlew :app:assembleDebug` passed, the APK was installed on a physical
-  SM-E156B (Android 16), and the assistant loop has been used across several
-  hands-free turns.
+- After the interruption changes, `./gradlew :app:compileDebugKotlin` passed and
+  the regenerated spec contains `cancelBargeIn()`. A fresh debug APK was built
+  and installed on the physical SM-E156B; Metro served the matching JavaScript
+  bundle.
+- `./gradlew :app:assembleDebug` passed earlier in the project, and that APK was
+  installed on a physical SM-E156B (Android 16), where the assistant loop has been
+  used across several hands-free turns.
+- **Step 6 device check (SM-E156B, Android 16, 29 Dec 2026):** the Assistant
+  recognised the spoken question "what is the capital of France", showed the
+  streamed reply "The capital of France is Paris.", and Google TTS played the
+  reply through the phone speaker (`AudioTrack` delivered 56,120 frames, about
+  2.4 s). The interruption monitor opened 700 ms into playback and was cancelled
+  when playback ended without interrupting the reply. The measured gap from the
+  final transcript to the first TTS audio was about 6.3 s on that turn: 2 s of
+  fixed silence wait, about 3.9 s for the backend/Gemini first reply, and about
+  0.4 s for voice setup and synthesis.
 - `MainApplication.kt` compiled against React Native 0.88.1 plus stubs for the two
-  classes the React Native Gradle Plugin generates at build time
+  classes the React Native Gradle plugin generates at build time
   (`ReactNativeApplicationEntryPoint`, `PackageList`).
 
-Not performed:
+Not performed / known issues:
 
-- The streamed reply and sentence-by-sentence speech have not been observed on the
-  device yet. The streaming endpoint and the JavaScript parser are covered by
-  tests, but the sound is the remaining check.
-- Interruption and the wake word are later steps and are not implemented.
+- Only a short, single-sentence reply was played on the device, so progressive
+  audio across multiple sentences was not observed; the streaming parser and
+  sentence queue are covered by unit tests.
+- Talking over the reply has not been tried with a human voice on the device. The
+  echo filter is unit-tested, and the monitor did hear a speech start from the
+  phone's own speaker during the reply without interrupting it, but barge-in
+  itself is not yet confirmed on hardware.
+- **Known Step 6 issue:** after a reply finishes, hands-free listening resumes.
+  If the user stays silent, repeated `ERROR_NO_MATCH` restarts eventually leave
+  the screen showing "No speech was recognised." The wake-word step replaces
+  this post-reply listening with waiting for "Jarvis" when wake mode is on.
+- The wake word is a later step and is not implemented.
 - No emulator run happened. Some recognition services behave differently there.
 
 Run the commands below yourself to build and test on your device.
@@ -109,6 +131,10 @@ device over Wi-Fi, use the computer's LAN address, for example
 The first Gradle build runs React Native codegen, compiles the Kotlin TurboModules,
 and builds the debug APK. It can take a while on a small machine.
 
+A change to a `src/native/Native*.ts` spec or the Kotlin modules needs a new APK.
+Reloading the JavaScript bundle is not enough; the old APK does not have the new
+native methods.
+
 If Metro serves a stale bundle:
 
 ```bash
@@ -130,6 +156,7 @@ VoiceApp/
 ├── __tests__/
 │   ├── utils.test.ts               # pure utility and sentence-stream tests
 │   ├── sse.test.ts                 # server-sent-event parser tests
+│   ├── bargeIn.test.ts             # interruption / echo decisions
 │   └── chat.test.ts                # chat and stream clients, network mocked
 ├── backend/
 │   ├── main.go                     # Gemini client, HTTP server, shutdown
@@ -146,9 +173,9 @@ VoiceApp/
 │   │   ├── SpeechToText.ts         # typed JS facade + event names
 │   │   └── TextToSpeech.ts         # typed JS facade + event names
 │   ├── hooks/
-│   │   ├── useSpeechToText.ts      # speech state machine
+│   │   ├── useSpeechToText.ts      # speech state machine + interruption monitor
 │   │   ├── useTextToSpeech.ts      # TTS state machine
-│   │   └── useVoiceAssistant.ts    # listening → thinking → speaking
+│   │   └── useVoiceAssistant.ts    # listening → thinking → speaking → interrupt
 │   ├── screens/
 │   │   ├── SpeechToTextScreen.tsx  # the assistant screen
 │   │   └── TextToSpeechScreen.tsx
@@ -179,6 +206,7 @@ VoiceApp/
 │   │   ├── text.ts                 # utterance joining / sentence streaming
 │   │   ├── sse.ts                  # server-sent-event parser
 │   │   ├── silence.ts              # wait / finalise / send after silence
+│   │   ├── bargeIn.ts              # interruption and echo decisions
 │   │   ├── language.ts             # mode, detection and voice-language rules
 │   │   └── clipboard.ts            # RN Clipboard wrapper
 │   └── theme/
@@ -239,17 +267,29 @@ tap mic → continuous SpeechRecognizer → text accumulates
         → 2 s of silence → POST /chat/stream (Go backend, with language)
         → Gemini streams the reply → on-screen text grows
         → each finished sentence is queued to TextToSpeech
+        → a second session listens for an interruption while it plays
         → listening resumes when the queue finishes
 ```
 
 `useVoiceAssistant` owns the turn. It starts the recogniser in continuous mode,
 accumulates finals, and runs a 2-second timer that every partial result, speech
 start and end-of-speech resets. When the timer fires it asks the recogniser for
-the final of any open utterance, then sends one request. The microphone is
-released before the reply is spoken, and listening starts again when the engine
-reports that playback finished. Stop ends the loop, aborts the request, stops
-playback, or finalises and sends what was heard. Only one request is kept; a new
-turn cancels the previous one.
+the final of any open utterance, then sends one request. The listening session is
+cancelled before the request so the recogniser is not competing with the reply.
+Stop ends the loop, aborts the request, stops playback, or finalises and sends
+what was heard. Only one request is kept; a new turn cancels the previous one.
+
+While the reply is read aloud, a second listening session starts after 700 ms.
+It is told to keep text-to-speech playing (`bargeIn: true`), which is the one
+exception to the microphone coordinator's rule. The recogniser hears the reply
+through the speaker as well as the user, so `src/utils/bargeIn.ts` compares each
+partial result with the reply text. Two different words that are not in the reply
+count as an interruption; so does a short command such as "stop", "wait", "no",
+"रुको" or "नहीं". Anything else is treated as the app's own voice and ignored. On
+a genuine interruption the old stream is aborted and playback stops, and the
+monitor session becomes the next listening turn without losing the words it has
+already heard. When playback ends normally the monitor is cancelled and a fresh
+session starts.
 
 The reply is streamed. `/chat/stream` sends server-sent events, the phone reads
 them through React Native's `XMLHttpRequest` (its `fetch` cannot stream a body),
@@ -417,6 +457,10 @@ cd android
   danda (`।`) counts as the end of a sentence.
 - Resumes listening after the reply finishes, so a conversation can continue
   without tapping again.
+- Stops the reply and starts listening when you talk over it. The mic monitors
+  playback after 700 ms and ignores text that repeats the reply, so the app does
+  not interrupt itself. While speaking, the mic button is labelled `Interrupt`;
+  tapping it does the same thing when the recogniser cannot hear over the voice.
 - Shows `Ready`, `Listening`, `Thinking`, `Speaking` or `Error` at the top.
 - Stop ends the hands-free loop: it cancels a pending request, stops playback,
   or finalises and sends what was heard.
@@ -479,8 +523,15 @@ These are Android platform limits, not unfinished UI:
 13. **The model chooses the reply language.** The prompt asks it to match the user
     and the detected tag is a hint, so a mixed Hindi/English sentence can come back
     mixed. That is intended for Hinglish, but it is not a translation service.
-14. **No always-on wake word.** The current app only listens after the user taps the
-    microphone. The extension point is documented below.
+14. **Interruption detection is a heuristic.** The recogniser hears the reply through
+    the speaker to some degree, and echo cancellation varies by phone. A sentence
+    that repeats two or more words from the reply, or a single unfamiliar word, is
+    treated as the app's own voice and does not interrupt. A bare stop command is
+    recognised in English and Hindi. If an echo still gets through, lower the media
+    volume or use headphones; the Interrupt button always works.
+15. **No always-on wake word.** The current app only listens while hands-free mode is
+    on, and stops the microphone when the app goes to the background. The extension
+    point is documented below.
 
 ## Future wake-word component
 
@@ -618,11 +669,33 @@ still appears, the service is genuinely unavailable; check the Google app / Spee
 Services, then look at `adb logcat -s SpeechRecognizerManager:V` for the error code
 and state.
 
-**It transcribes the assistant's own voice**
+**It stops talking by itself**
 
-Listening resumes only after the TTS engine reports that playback finished. If an
-engine reports completion too early, some of the reply can be captured. Stop and
-lower the media volume; simultaneous listening during playback is not handled yet.
+The interruption monitor can mistake the reply for the user if the recogniser
+hears it badly. The echo filter ignores text that repeats the reply, but a noisy
+or very loud speaker can produce two new-looking words. Lower the media volume,
+use headphones, or tap `Stop` before the reply starts. If it happens with the
+volume low, the recogniser is probably not cancelling the speaker echo on this
+phone; report the log line instead of guessing.
+
+**Talking over the reply does nothing**
+
+The monitor starts 700 ms after playback begins and needs either a short stop
+command ("stop", "wait", "no", "रुको") or two different words that are not in the
+reply. A single "why?" is ignored on purpose, because one misheard word from the
+reply looks the same. The mic button is labelled `Interrupt` while speaking and
+always works. If every interruption is missed, check
+`adb logcat -s SpeechRecognizerManager:V` for `AUDIO`, `CLIENT` or
+`RECOGNIZER_BUSY`; some recognition services refuse to capture while text to
+speech is playing.
+
+**The app goes quiet as soon as it starts speaking**
+
+Some engines stop their own playback when another component opens the microphone.
+The app asks the coordinator to leave TTS alone, but the engine can still do it.
+Use the `Interrupt` button instead, or set the media volume to a level where the
+recogniser can hear both. This is a device/engine limitation, not a JavaScript
+error.
 
 **Gradle runs out of memory**
 

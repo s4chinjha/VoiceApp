@@ -58,14 +58,14 @@ export function SpeechToTextScreen() {
     tts.speaking;
   const canClear = Boolean(speech.transcript || speech.partialText || reply || error);
 
-  const micLabel = thinking
-    ? 'Thinking'
-    : speech.starting
-      ? 'Starting'
-      : speech.isActive
-        ? 'Listening'
-        : tts.speaking
-          ? 'Speaking'
+  const micLabel = tts.speaking
+    ? 'Interrupt'
+    : thinking
+      ? 'Thinking'
+      : speech.starting
+        ? 'Starting'
+        : speech.isActive
+          ? 'Listening'
           : 'Mic';
 
   return (
@@ -120,9 +120,9 @@ export function SpeechToTextScreen() {
 
       <View style={styles.controls}>
         <MicrophoneButton
-          active={speech.isActive}
+          active={speech.isActive && !tts.speaking}
           busy={thinking || speech.starting}
-          disabled={!speech.capabilities?.serviceAvailable || tts.speaking}
+          disabled={!speech.capabilities?.serviceAvailable}
           onPress={assistant.toggleMic}
           label={micLabel}
         />

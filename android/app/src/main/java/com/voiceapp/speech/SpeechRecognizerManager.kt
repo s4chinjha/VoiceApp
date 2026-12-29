@@ -74,6 +74,10 @@ class SpeechRecognizerManager(
     private var requestedLanguageTag: String = ""
     private var wantPartialResults: Boolean = true
     private var continuous: Boolean = false
+    // True for the session that listens for an interruption while the reply is
+    // being read aloud. It is the only session allowed to start without
+    // silencing text to speech.
+    private var bargeIn: Boolean = false
     private var useOnDevice: Boolean = false
     private var preferOffline: Boolean = false
     private var languageDetection: Boolean = false
@@ -263,6 +267,7 @@ class SpeechRecognizerManager(
             detectedLanguage = null
             wantPartialResults = options.booleanOrDefault("partialResults", true)
             continuous = options.booleanOrDefault("continuous", false)
+            bargeIn = options.booleanOrDefault("bargeIn", false)
             preferOffline = options.booleanOrDefault("preferOffline", false)
             useOnDevice = options.booleanOrDefault("useOnDevice", false)
             languageDetection = options.booleanOrDefault("languageDetection", false)
@@ -283,6 +288,7 @@ class SpeechRecognizerManager(
 
             AudioSessionCoordinator.beforeMicrophoneCapture(
                 AudioSessionCoordinator.MicOwner.SPEECH_RECOGNIZER,
+                keepTextToSpeech = bargeIn,
             )
 
             val started = startSession()
@@ -320,6 +326,7 @@ class SpeechRecognizerManager(
         onMain {
             userStopped = true
             continuous = false
+            bargeIn = false
             detectedLanguage = null
             // Set this before cancel(): while the service connection is down,
             // the platform reports ERROR_SERVER_DISCONNECTED in response to a
@@ -343,10 +350,40 @@ class SpeechRecognizerManager(
         }
     }
 
+    /**
+     * Drops the interruption-listening session without telling JavaScript.
+     * Called when playback finishes and a normal session is about to replace
+     * it, so a cancelled event would race with that new session.
+     */
+    fun cancelBargeIn() {
+        onMain {
+            bargeIn = false
+            userStopped = true
+            continuous = false
+            detectedLanguage = null
+            sessionActive = false
+            sessionId += 1
+            cancelScheduledRestart()
+            val current = recognizer
+            listening = false
+            if (current != null) {
+                try {
+                    current.cancel()
+                } catch (throwable: Throwable) {
+                    Log.w(TAG, "barge-in cancel failed", throwable)
+                }
+            }
+            AudioSessionCoordinator.releaseMicrophone(
+                AudioSessionCoordinator.MicOwner.SPEECH_RECOGNIZER,
+            )
+        }
+    }
+
     fun release() {
         onMain {
             userStopped = true
             continuous = false
+            bargeIn = false
             cancelScheduledRestart()
             destroyRecognizer()
             AudioSessionCoordinator.releaseMicrophone(
@@ -598,7 +635,14 @@ class SpeechRecognizerManager(
             error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
 
         if (recoverable && continuous && !userStopped) {
-            consecutiveFailures += 1
+            // The interruption monitor listens into a reply that can last
+            // longer than the normal failure budget. A timeout or no-match
+            // there only means the user has not cut in yet, so it must not
+            // stop the monitor. Normal sessions still stop after repeated
+            // failures instead of looping forever.
+            if (!bargeIn) {
+                consecutiveFailures += 1
+            }
             // A dropped connection is a transport problem, not the end of an
             // utterance. The next session usually reconnects, so retry instead
             // of ending hands-free mode. Do not emit end-of-speech: the user

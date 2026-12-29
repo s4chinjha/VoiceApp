@@ -40,10 +40,20 @@ object AudioSessionCoordinator {
      * Called immediately before a component starts capturing audio.
      * Any text-to-speech playback is stopped, because speaking and listening at
      * the same time produces feedback and on some devices a busy audio client.
+     *
+     * [keepTextToSpeech] is the one exception: the interruption listener starts
+     * while the reply is still being read, so it must not silence it. The
+     * recogniser's echo is filtered in JavaScript before it can stop playback.
      */
     @Synchronized
-    fun beforeMicrophoneCapture(newOwner: MicOwner) {
+    fun beforeMicrophoneCapture(
+        newOwner: MicOwner,
+        keepTextToSpeech: Boolean = false,
+    ) {
         owner = newOwner
+        if (keepTextToSpeech) {
+            return
+        }
         try {
             stopTextToSpeech?.invoke()
         } catch (throwable: Throwable) {
