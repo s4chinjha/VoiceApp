@@ -118,7 +118,10 @@ Subscribe with `onTtsEvent<T>(event, handler)`, which returns a React Native
 | `error` | `TextToSpeech:onTtsError` | `{utteranceId: string; code: string; message: string}` |
 | `previewFinished` | `TextToSpeech:onPreviewFinished` | `{voiceName: string}` |
 
-Calls made before initialisation reject or return failure results with
+Before initialisation, `getEngines()` resolves with an empty array,
+`setLanguage()` resolves with `success: false` and `code: "not_initialized"`,
+and `setVoice()` resolves with `success: false`. `getLanguages()`, `getVoices()`,
+`speak()`, `previewVoice()`, and `restoreDefaults()` reject with
 `TTS_NOT_INITIALIZED`. Other error codes include `TTS_INIT_FAILED`,
 `TTS_INIT_TIMEOUT`, `EMPTY_TEXT`, `TTS_ERROR`, `VOICE_NOT_FOUND`, and
 `VOICE_SELECTION_FAILED`.

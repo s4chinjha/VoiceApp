@@ -1,7 +1,9 @@
 /**
  * Typed JavaScript facade over the NativeTextToSpeech TurboModule.
  *
- * See SpeechToText.ts for why native events arrive through DeviceEventEmitter.
+ * Events arrive through DeviceEventEmitter: Kotlin emits them with
+ * ReactContext.emitDeviceEvent(), which works on the legacy bridge and in
+ * bridgeless mode.
  */
 import {DeviceEventEmitter, type EmitterSubscription} from 'react-native';
 import type {
