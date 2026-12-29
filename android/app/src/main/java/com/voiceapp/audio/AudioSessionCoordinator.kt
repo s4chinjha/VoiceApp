@@ -10,8 +10,9 @@ import android.util.Log
  * or ERROR_CLIENT. Text to speech also competes for the audio path, so it has
  * to be silenced before capture starts.
  *
- * The future wake-word detector will claim MicOwner.WAKE_WORD and release it
- * before calling into SpeechRecognizerManager. Nothing else needs to change.
+ * The in-app wake listener runs through SpeechRecognizerManager, so it also
+ * claims MicOwner.SPEECH_RECOGNIZER. MicOwner.WAKE_WORD is reserved for a
+ * future separate always-on detector.
  */
 object AudioSessionCoordinator {
 

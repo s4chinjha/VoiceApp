@@ -78,6 +78,10 @@ class SpeechRecognizerManager(
     // being read aloud. It is the only session allowed to start without
     // silencing text to speech.
     private var bargeIn: Boolean = false
+    // True for the in-app wake-word listener. Recoverable silence/timeout
+    // errors restart quietly forever until it is cancelled or hears the wake
+    // word, instead of showing "No speech was recognised".
+    private var keepAlive: Boolean = false
     private var useOnDevice: Boolean = false
     private var preferOffline: Boolean = false
     private var languageDetection: Boolean = false
@@ -268,6 +272,7 @@ class SpeechRecognizerManager(
             wantPartialResults = options.booleanOrDefault("partialResults", true)
             continuous = options.booleanOrDefault("continuous", false)
             bargeIn = options.booleanOrDefault("bargeIn", false)
+            keepAlive = options.booleanOrDefault("keepAlive", false)
             preferOffline = options.booleanOrDefault("preferOffline", false)
             useOnDevice = options.booleanOrDefault("useOnDevice", false)
             languageDetection = options.booleanOrDefault("languageDetection", false)
@@ -327,6 +332,7 @@ class SpeechRecognizerManager(
             userStopped = true
             continuous = false
             bargeIn = false
+            keepAlive = false
             detectedLanguage = null
             // Set this before cancel(): while the service connection is down,
             // the platform reports ERROR_SERVER_DISCONNECTED in response to a
@@ -355,28 +361,36 @@ class SpeechRecognizerManager(
      * Called when playback finishes and a normal session is about to replace
      * it, so a cancelled event would race with that new session.
      */
-    fun cancelBargeIn() {
-        onMain {
-            bargeIn = false
-            userStopped = true
-            continuous = false
-            detectedLanguage = null
-            sessionActive = false
-            sessionId += 1
-            cancelScheduledRestart()
-            val current = recognizer
-            listening = false
-            if (current != null) {
-                try {
-                    current.cancel()
-                } catch (throwable: Throwable) {
-                    Log.w(TAG, "barge-in cancel failed", throwable)
-                }
+    fun cancelBargeIn() = onMain { quietCancel() }
+
+    /**
+     * Drops the wake-word listening session without telling JavaScript.
+     * Called when the wake word is heard, the Assistant tab loses focus, or
+     * the wake switch is turned off.
+     */
+    fun cancelWake() = onMain { quietCancel() }
+
+    private fun quietCancel() {
+        bargeIn = false
+        keepAlive = false
+        userStopped = true
+        continuous = false
+        detectedLanguage = null
+        sessionActive = false
+        sessionId += 1
+        cancelScheduledRestart()
+        val current = recognizer
+        listening = false
+        if (current != null) {
+            try {
+                current.cancel()
+            } catch (throwable: Throwable) {
+                Log.w(TAG, "quiet cancel failed", throwable)
             }
-            AudioSessionCoordinator.releaseMicrophone(
-                AudioSessionCoordinator.MicOwner.SPEECH_RECOGNIZER,
-            )
         }
+        AudioSessionCoordinator.releaseMicrophone(
+            AudioSessionCoordinator.MicOwner.SPEECH_RECOGNIZER,
+        )
     }
 
     fun release() {
@@ -384,6 +398,7 @@ class SpeechRecognizerManager(
             userStopped = true
             continuous = false
             bargeIn = false
+            keepAlive = false
             cancelScheduledRestart()
             destroyRecognizer()
             AudioSessionCoordinator.releaseMicrophone(
@@ -635,19 +650,20 @@ class SpeechRecognizerManager(
             error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
 
         if (recoverable && continuous && !userStopped) {
-            // The interruption monitor listens into a reply that can last
-            // longer than the normal failure budget. A timeout or no-match
-            // there only means the user has not cut in yet, so it must not
-            // stop the monitor. Normal sessions still stop after repeated
+            // The interruption monitor and wake-word listener wait through
+            // silence that can last longer than the normal failure budget. A
+            // timeout or no-match there only means nobody has spoken yet, so it
+            // must not stop them. Normal sessions still stop after repeated
             // failures instead of looping forever.
-            if (!bargeIn) {
+            if (!bargeIn && !keepAlive) {
                 consecutiveFailures += 1
             }
             // A dropped connection is a transport problem, not the end of an
             // utterance. The next session usually reconnects, so retry instead
-            // of ending hands-free mode. Do not emit end-of-speech: the user
-            // did not finish speaking, and the timer should not finalise.
-            if (error != SpeechRecognizer.ERROR_SERVER_DISCONNECTED) {
+            // of ending hands-free mode. Do not emit end-of-speech for those or
+            // for a keep-alive listener: the user did not finish speaking, and
+            // the timer should not finalise.
+            if (!keepAlive && error != SpeechRecognizer.ERROR_SERVER_DISCONNECTED) {
                 emitEvent(EVENT_END_OF_SPEECH, Arguments.createMap())
             }
             scheduleRestart()

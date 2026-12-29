@@ -115,17 +115,29 @@ type UseSpeechToTextOptions = {
    * adopts the session.
    */
   onBargeIn?: (activity: SpeechActivity) => void;
+  /**
+   * Events from the wake-word listener. They are filtered away from the
+   * normal screen state until the wake word is detected.
+   */
+  onWake?: (activity: SpeechActivity) => void;
 };
 
 export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
   const onActivityRef = useRef(options.onActivity);
   const onBargeInRef = useRef(options.onBargeIn);
+  const onWakeRef = useRef(options.onWake);
   // True while the native session is the interruption monitor. Its events are
   // forwarded to `onBargeIn` instead of changing the listening UI.
   const monitorRef = useRef(false);
   // Incremented whenever a monitor is replaced or dropped. A late native
   // start rejection must not clear a newer monitor.
   const monitorIdRef = useRef(0);
+  // True while events belong to the wake-word listener. `wakeActiveRef` is
+  // cleared quietly when it is cancelled, but `wakeRef` can stay set long
+  // enough to filter a late result until the next normal session starts.
+  const wakeRef = useRef(false);
+  const wakeActiveRef = useRef(false);
+  const wakeIdRef = useRef(0);
 
   useEffect(() => {
     onActivityRef.current = options.onActivity;
@@ -134,6 +146,10 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
   useEffect(() => {
     onBargeInRef.current = options.onBargeIn;
   }, [options.onBargeIn]);
+
+  useEffect(() => {
+    onWakeRef.current = options.onWake;
+  }, [options.onWake]);
 
   const [capabilities, setCapabilities] = useState<SpeechCapabilities | null>(null);
   const [serviceLocales, setServiceLocales] = useState<SpeechLocale[]>([]);
@@ -186,7 +202,7 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
   useEffect(() => {
     const subscriptions = [
       onSpeechEvent(SpeechEvents.ready, () => {
-        if (monitorRef.current) {
+        if (monitorRef.current || wakeRef.current) {
           return;
         }
         setError(null);
@@ -194,20 +210,20 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
         onActivityRef.current?.({type: 'ready'});
       }),
       onSpeechEvent<SpeechVolumePayload>(SpeechEvents.volume, payload => {
-        if (monitorRef.current) {
+        if (monitorRef.current || wakeRef.current) {
           return;
         }
         setVolume(payload?.rms ?? 0);
       }),
       onSpeechEvent(SpeechEvents.speechDetected, () => {
-        if (monitorRef.current) {
+        if (monitorRef.current || wakeRef.current) {
           return;
         }
         setStatus('speechDetected');
         onActivityRef.current?.({type: 'speechDetected'});
       }),
       onSpeechEvent(SpeechEvents.endOfSpeech, () => {
-        if (monitorRef.current) {
+        if (monitorRef.current || wakeRef.current) {
           return;
         }
         setVolume(0);
@@ -218,6 +234,9 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
         const text = payload?.text ?? '';
         if (monitorRef.current) {
           onBargeInRef.current?.({type: 'partial', text});
+          return;
+        }
+        if (wakeRef.current) {
           return;
         }
         setPartialText(text);
@@ -232,6 +251,16 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
             text,
             languageTag: detectedLanguageTag,
           });
+          return;
+        }
+        if (wakeRef.current) {
+          if (wakeActiveRef.current) {
+            onWakeRef.current?.({
+              type: 'final',
+              text,
+              languageTag: detectedLanguageTag,
+            });
+          }
           return;
         }
         if (text) {
@@ -255,6 +284,16 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
           onBargeInRef.current?.({type: 'cancelled'});
           return;
         }
+        if (wakeRef.current) {
+          const wasActive = wakeActiveRef.current;
+          wakeRef.current = false;
+          wakeActiveRef.current = false;
+          wakeIdRef.current += 1;
+          if (wasActive) {
+            onWakeRef.current?.({type: 'cancelled'});
+          }
+          return;
+        }
         setPartialText('');
         setVolume(0);
         setStatus('idle');
@@ -270,6 +309,20 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
             code: payload?.code ?? 'UNKNOWN',
             message,
           });
+          return;
+        }
+        if (wakeRef.current) {
+          const wasActive = wakeActiveRef.current;
+          wakeRef.current = false;
+          wakeActiveRef.current = false;
+          wakeIdRef.current += 1;
+          if (wasActive) {
+            onWakeRef.current?.({
+              type: 'error',
+              code: payload?.code ?? 'UNKNOWN',
+              message,
+            });
+          }
           return;
         }
         setPartialText('');
@@ -296,6 +349,12 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
         monitorIdRef.current += 1;
         SpeechToText.cancelBargeIn();
       }
+      if (wakeRef.current) {
+        wakeRef.current = false;
+        wakeActiveRef.current = false;
+        wakeIdRef.current += 1;
+        SpeechToText.cancelWake();
+      }
     };
   }, []);
 
@@ -313,6 +372,13 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
   const start = useCallback(async (startOptions: SpeechStartOptions = {}) => {
     if (starting) {
       return;
+    }
+    const wasWake = wakeRef.current;
+    wakeRef.current = false;
+    wakeActiveRef.current = false;
+    wakeIdRef.current += 1;
+    if (wasWake) {
+      SpeechToText.cancelWake();
     }
     monitorRef.current = false;
     monitorIdRef.current += 1;
@@ -340,6 +406,7 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
         languageDetectionAllowedLanguages:
           startOptions.languageDetectionAllowedLanguages ?? [],
         bargeIn: false,
+        keepAlive: false,
       });
     } catch (caught) {
       setStatus('error');
@@ -369,6 +436,9 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
       const id = monitorIdRef.current + 1;
       monitorIdRef.current = id;
       monitorRef.current = true;
+      wakeRef.current = false;
+      wakeActiveRef.current = false;
+      wakeIdRef.current += 1;
       try {
         await SpeechToText.startListening({
           languageTag: startOptions.languageTag ?? effectiveLanguage,
@@ -380,6 +450,7 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
           languageDetectionAllowedLanguages:
             startOptions.languageDetectionAllowedLanguages ?? [],
           bargeIn: true,
+          keepAlive: false,
         });
       } catch {
         // No interruption detection for this reply. Playback continues, and the
@@ -392,10 +463,102 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
     [effectiveLanguage],
   );
 
+  /**
+   * Starts the in-app wake-word listener. It is a continuous, filtered session
+   * whose recoverable silence errors restart quietly without updating the
+   * screen. Returns `started`, `denied` (permission missing) or `failed` (a
+   * transient start error the caller may retry).
+   */
+  const startWake = useCallback(
+    async (
+      startOptions: SpeechStartOptions = {},
+    ): Promise<'started' | 'denied' | 'failed'> => {
+      if (wakeActiveRef.current) {
+        return 'started';
+      }
+      monitorRef.current = false;
+      monitorIdRef.current += 1;
+      const id = wakeIdRef.current + 1;
+      wakeIdRef.current = id;
+      wakeRef.current = true;
+      wakeActiveRef.current = true;
+
+      try {
+        const granted = await requestMicrophonePermission();
+        if (!granted) {
+          if (wakeIdRef.current === id) {
+            wakeRef.current = false;
+            wakeActiveRef.current = false;
+          }
+          setError(
+            'Microphone permission is required for the wake word. Grant it in Android settings → Apps → Voice App → Permissions.',
+          );
+          return 'denied';
+        }
+        if (wakeIdRef.current !== id) {
+          return 'failed';
+        }
+
+        await SpeechToText.startListening({
+          languageTag: startOptions.languageTag ?? effectiveLanguage,
+          partialResults: false,
+          preferOffline: false,
+          useOnDevice: false,
+          continuous: true,
+          languageDetection: startOptions.languageDetection ?? false,
+          languageDetectionAllowedLanguages:
+            startOptions.languageDetectionAllowedLanguages ?? [],
+          bargeIn: false,
+          keepAlive: true,
+        });
+        // A replacement session or cancel may have started while the native
+        // start call was pending. Do not claim this old request started it.
+        if (wakeIdRef.current !== id) {
+          return 'failed';
+        }
+        setError(null);
+        return 'started';
+      } catch {
+        if (wakeIdRef.current === id) {
+          wakeRef.current = false;
+          wakeActiveRef.current = false;
+        }
+        return 'failed';
+      }
+    },
+    [effectiveLanguage],
+  );
+
+  /** Stops the wake-word listener quietly, with no cancellation event. */
+  const stopWake = useCallback(() => {
+    if (!wakeRef.current && !wakeActiveRef.current) {
+      return;
+    }
+    wakeActiveRef.current = false;
+    wakeIdRef.current += 1;
+    SpeechToText.cancelWake();
+  }, []);
+
+  /** Records a question captured together with the wake word in the transcript. */
+  const noteUtterance = useCallback((text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      return;
+    }
+    setTranscript(previous => (previous ? `${previous} ${trimmed}` : trimmed));
+    setPartialText('');
+    setVolume(0);
+    setStatus('completed');
+    setError(null);
+  }, []);
+
   /** Turns the monitor into the normal session, keeping the audio it has. */
   const adopt = useCallback((heard: string) => {
     monitorRef.current = false;
     monitorIdRef.current += 1;
+    wakeRef.current = false;
+    wakeActiveRef.current = false;
+    wakeIdRef.current += 1;
     setStatus('listening');
     setError(null);
     setStarting(false);
@@ -409,6 +572,9 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
   const adoptFinal = useCallback((text: string, detectedLanguageTag: string) => {
     monitorRef.current = false;
     monitorIdRef.current += 1;
+    wakeRef.current = false;
+    wakeActiveRef.current = false;
+    wakeIdRef.current += 1;
     const trimmed = text.trim();
     if (trimmed) {
       setTranscript(previous => (previous ? `${previous} ${trimmed}` : trimmed));
@@ -462,10 +628,11 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
       monitorIdRef.current += 1;
       SpeechToText.cancelBargeIn();
     } else if (
-      status === 'listening' ||
-      status === 'speechDetected' ||
-      status === 'processing' ||
-      status === 'completed'
+      !wakeRef.current &&
+      (status === 'listening' ||
+        status === 'speechDetected' ||
+        status === 'processing' ||
+        status === 'completed')
     ) {
       SpeechToText.cancelListening();
     }
@@ -527,6 +694,9 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
     refresh,
     start,
     startMonitor,
+    startWake,
+    stopWake,
+    noteUtterance,
     adopt,
     adoptFinal,
     stopMonitor,

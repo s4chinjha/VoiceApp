@@ -79,4 +79,8 @@ export const SpeechToText = {
   cancelBargeIn(): void {
     NativeSpeechToText.cancelBargeIn();
   },
+
+  cancelWake(): void {
+    NativeSpeechToText.cancelWake();
+  },
 };

@@ -65,6 +65,12 @@ export type StartListeningOptions = {
    * A normal session always stops playback first.
    */
   bargeIn: boolean;
+  /**
+   * Keep a continuous session waiting indefinitely. Recoverable no-match and
+   * timeout errors restart quietly without counting toward the failure cap or
+   * emitting end-of-speech, which is meant for the in-app wake-word listener.
+   */
+  keepAlive: boolean;
 };
 
 export interface Spec extends TurboModule {
@@ -85,6 +91,10 @@ export interface Spec extends TurboModule {
    * Used when playback ends and a normal session is about to take over.
    */
   cancelBargeIn(): void;
+  /**
+   * Drop the wake-word listening session without emitting a cancelled event.
+   */
+  cancelWake(): void;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeSpeechToText');

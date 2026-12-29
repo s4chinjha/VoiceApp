@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {AppState} from 'react-native';
 import {ChatError, streamChat} from '../api/chat';
 import type {AssistantPhase} from '../types/assistant';
 import type {SpeechStatus} from '../types/speech';
@@ -14,6 +15,7 @@ import {
 } from '../utils/language';
 import {decideSilenceAction} from '../utils/silence';
 import {bargeInDecision, isStopCommand} from '../utils/bargeIn';
+import {detectWakeWord} from '../utils/wakeWord';
 import {appendUtterance, createSentenceStream} from '../utils/text';
 import {useSpeechToText, type SpeechActivity} from './useSpeechToText';
 import {useTextToSpeech} from './useTextToSpeech';
@@ -30,6 +32,14 @@ const SILENCE_MS = 2000;
 // Starting at the same instant as the first word saves little and makes the
 // recogniser more likely to report the engine's own audio.
 const BARGE_IN_DELAY_MS = 700;
+// A failed wake-listener start (busy service, transient service error) retries
+// quietly after this delay instead of falling into an error banner.
+const WAKE_RETRY_MS = 1500;
+
+type UseVoiceAssistantOptions = {
+  /** The Assistant tab is focused. Leaving the tab releases the microphone. */
+  focused?: boolean;
+};
 
 function describeChatError(error: unknown): string {
   if (error instanceof ChatError) {
@@ -38,13 +48,15 @@ function describeChatError(error: unknown): string {
   return 'The assistant could not answer. Please try again.';
 }
 
-export function useVoiceAssistant() {
+export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
+  const focused = options.focused ?? true;
   const tts = useTextToSpeech();
   const {
     beginReply,
     appendReply,
     endReply,
     prepareLanguage: prepareVoiceLanguage,
+    speak: speakText,
     stop: stopTts,
     speaking: ttsSpeaking,
     error: ttsError,
@@ -58,6 +70,28 @@ export function useVoiceAssistant() {
   const [awaitingSpeech, setAwaitingSpeech] = useState(false);
   const [requestedMode, setRequestedMode] = useState<LanguageMode | null>(null);
   const [detectedLanguageTag, setDetectedLanguageTag] = useState('');
+
+  // In-app wake word: on by default while the Assistant tab is focused and
+  // the app is in the foreground.
+  const [wakeEnabled, setWakeEnabledState] = useState(true);
+  const wakeEnabledRef = useRef(true);
+  const [wakeListening, setWakeListening] = useState(false);
+  const [appActive, setAppActive] = useState(
+    AppState.currentState === 'active',
+  );
+  const active = focused && appActive;
+  const activeRef = useRef(active);
+
+  // The short "Hey" cue before listening for the question. A state flag plus
+  // `ttsSpeaking` drives the transition; the refs hold the trailing question
+  // and language captured from the wake utterance.
+  const [cueActive, setCueActive] = useState(false);
+  const cueSeenSpeakingRef = useRef(false);
+  const cueQuestionRef = useRef('');
+  const cueLanguageRef = useRef('');
+  const wakeSessionRef = useRef(false);
+  const wakeRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [wakeRetryTick, setWakeRetryTick] = useState(0);
 
   // Only one request may be in flight. A new turn, Stop, or a screen unmount
   // aborts the previous one so a late answer cannot speak over the next turn.
@@ -100,11 +134,18 @@ export function useVoiceAssistant() {
   const onBargeIn = useCallback((activity: SpeechActivity) => {
     bargeInRef.current(activity);
   }, []);
+  const wakeHandlerRef = useRef<(activity: SpeechActivity) => void>(() => {});
+  const onWake = useCallback((activity: SpeechActivity) => {
+    wakeHandlerRef.current(activity);
+  }, []);
 
-  const speech = useSpeechToText({onActivity, onBargeIn});
+  const speech = useSpeechToText({onActivity, onBargeIn, onWake});
   const {
     start: startSpeech,
     startMonitor: startBargeInMonitor,
+    startWake,
+    stopWake,
+    noteUtterance,
     adopt: adoptBargeIn,
     adoptFinal: adoptBargeInFinal,
     stopMonitor: stopBargeInMonitor,
@@ -123,6 +164,17 @@ export function useVoiceAssistant() {
   useEffect(() => {
     statusRef.current = speechStatus;
   }, [speechStatus]);
+
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      setAppActive(state === 'active');
+    });
+    return () => subscription.remove();
+  }, []);
 
   // ---------------------------------------------------------------- language
 
@@ -175,6 +227,28 @@ export function useVoiceAssistant() {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
+  }, []);
+
+  const scheduleWakeRetry = useCallback(() => {
+    if (wakeRetryTimerRef.current) {
+      return;
+    }
+    wakeRetryTimerRef.current = setTimeout(() => {
+      wakeRetryTimerRef.current = null;
+      setWakeRetryTick(tick => tick + 1);
+    }, WAKE_RETRY_MS);
+  }, []);
+
+  const setWakeEnabled = useCallback((enabled: boolean) => {
+    wakeEnabledRef.current = enabled;
+    setWakeEnabledState(enabled);
+  }, []);
+
+  const cancelCue = useCallback(() => {
+    cueSeenSpeakingRef.current = false;
+    cueQuestionRef.current = '';
+    cueLanguageRef.current = '';
+    setCueActive(false);
   }, []);
 
   /**
@@ -486,6 +560,230 @@ export function useVoiceAssistant() {
   }, [handleBargeIn]);
 
   /**
+   * The wake listener heard its final result. A non-matching result is ignored
+   * and the native continuous session restarts by itself. A match stops wake
+   * listening, speaks the short cue, and keeps any trailing question.
+   */
+  const handleWake = useCallback(
+    (activity: SpeechActivity) => {
+      if (activity.type === 'cancelled') {
+        wakeSessionRef.current = false;
+        setWakeListening(false);
+        return;
+      }
+      if (activity.type === 'error') {
+        wakeSessionRef.current = false;
+        setWakeListening(false);
+        scheduleWakeRetry();
+        return;
+      }
+      if (activity.type !== 'final') {
+        return;
+      }
+
+      const detection = detectWakeWord(activity.text);
+      if (!detection.detected) {
+        return;
+      }
+
+      wakeSessionRef.current = false;
+      setWakeListening(false);
+      stopWake();
+      clearSilenceTimer();
+      cancelPending();
+      setThinking(false);
+      setAssistantError(null);
+      setAwaitingSpeech(false);
+      awaitingFinalRef.current = false;
+      pendingRef.current = '';
+      partialRef.current = '';
+      turnLanguageRef.current = '';
+      assistantSpeakingRef.current = false;
+      discardStopFinalRef.current = false;
+      handsFreeRef.current = true;
+      setHandsFree(true);
+
+      const question = detection.question;
+      const language =
+        activity.languageTag || languageOptionsRef.current.languageTag;
+      if (question) {
+        noteUtterance(question);
+        if (language) {
+          setDetectedLanguageTag(language);
+        }
+      }
+
+      cueSeenSpeakingRef.current = false;
+      cueQuestionRef.current = question;
+      cueLanguageRef.current = language;
+      setCueActive(true);
+      speakText('Hey');
+    },
+    [
+      cancelPending,
+      clearSilenceTimer,
+      noteUtterance,
+      scheduleWakeRetry,
+      speakText,
+      stopWake,
+    ],
+  );
+
+  useEffect(() => {
+    wakeHandlerRef.current = handleWake;
+  }, [handleWake]);
+
+  /**
+   * Wait for the cue to actually start and finish, then either send the
+   * question captured after the wake word or open the microphone for one.
+   */
+  useEffect(() => {
+    if (!cueActive) {
+      return;
+    }
+    if (ttsSpeaking) {
+      cueSeenSpeakingRef.current = true;
+      return;
+    }
+    if (!cueSeenSpeakingRef.current && !ttsError) {
+      return;
+    }
+
+    const question = cueQuestionRef.current;
+    const language = cueLanguageRef.current;
+    cueSeenSpeakingRef.current = false;
+    cueQuestionRef.current = '';
+    cueLanguageRef.current = '';
+    setCueActive(false);
+
+    if (!handsFreeRef.current) {
+      return;
+    }
+    if (!activeRef.current) {
+      // The screen lost focus or the app went to the background during the
+      // cue. Drop this turn instead of starting the question in the
+      // background; returning to the screen will resume wake listening.
+      handsFreeRef.current = false;
+      setHandsFree(false);
+      return;
+    }
+    if (question) {
+      runTurn(question, language);
+    } else {
+      startSpeech({continuous: true, ...languageOptionsRef.current});
+    }
+  }, [cueActive, runTurn, startSpeech, ttsError, ttsSpeaking]);
+
+  /**
+   * Start and stop the in-app wake listener. It runs only while the Assistant
+   * tab is focused, the app is in the foreground, wake is enabled and no turn
+   * or cue is active.
+   */
+  const shouldWake =
+    active &&
+    wakeEnabled &&
+    Boolean(speech.capabilities?.serviceAvailable) &&
+    !handsFree &&
+    !thinking &&
+    !ttsSpeaking &&
+    !awaitingSpeech &&
+    !cueActive;
+
+  useEffect(() => {
+    if (!shouldWake) {
+      if (wakeSessionRef.current) {
+        wakeSessionRef.current = false;
+        stopWake();
+        setWakeListening(false);
+      }
+      return;
+    }
+    if (wakeSessionRef.current) {
+      return;
+    }
+
+    let cancelled = false;
+    wakeSessionRef.current = true;
+    setWakeListening(false);
+    startWake(languageOptions).then(result => {
+      if (cancelled || !wakeSessionRef.current) {
+        // The effect cleanup already cancelled this attempt. Calling
+        // stopWake here could cancel a newer wake session instead.
+        return;
+      }
+      if (result === 'started') {
+        setWakeListening(true);
+        return;
+      }
+      wakeSessionRef.current = false;
+      setWakeListening(false);
+      if (result === 'failed') {
+        scheduleWakeRetry();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      if (wakeSessionRef.current) {
+        wakeSessionRef.current = false;
+        stopWake();
+      }
+    };
+  }, [
+    shouldWake,
+    wakeRetryTick,
+    languageOptions,
+    startWake,
+    stopWake,
+    scheduleWakeRetry,
+  ]);
+
+  /**
+   * Leaving the Assistant tab or backgrounding the app releases the microphone
+   * even when a manual question or interruption monitor is using it. A spoken
+   * cue is cancelled so it does not continue in the background.
+   */
+  useEffect(() => {
+    if (active) {
+      return;
+    }
+    clearSilenceTimer();
+    stopBargeInMonitor();
+    if (cueActive) {
+      cancelCue();
+      if (ttsSpeaking) {
+        stopTts();
+      }
+      handsFreeRef.current = false;
+      setHandsFree(false);
+    }
+    if (speechActive || speechStatus === 'processing') {
+      cancelSpeech();
+      handsFreeRef.current = false;
+      setHandsFree(false);
+    }
+    if (!ttsSpeaking) {
+      handsFreeRef.current = false;
+      setHandsFree(false);
+    }
+    awaitingFinalRef.current = false;
+    pendingRef.current = '';
+    partialRef.current = '';
+    turnLanguageRef.current = '';
+  }, [
+    active,
+    cancelCue,
+    cancelSpeech,
+    clearSilenceTimer,
+    cueActive,
+    speechActive,
+    speechStatus,
+    stopBargeInMonitor,
+    stopTts,
+    ttsSpeaking,
+  ]);
+
+  /**
    * Arm the interruption monitor shortly after the reply starts playing. Only
    * the assistant's own reply in the hands-free loop is monitored; a preview
    * from the Text to Speech tab must not open the microphone.
@@ -540,6 +838,14 @@ export function useVoiceAssistant() {
       setHandsFree(false);
       return;
     }
+    // Returning to the wake word replaces the old automatic follow-up
+    // listening. If the screen is no longer active, stop instead of leaving
+    // the microphone open.
+    if (wakeEnabledRef.current || !activeRef.current) {
+      handsFreeRef.current = false;
+      setHandsFree(false);
+      return;
+    }
     if (handsFreeRef.current) {
       startSpeech({continuous: true, ...languageOptionsRef.current});
     }
@@ -550,6 +856,10 @@ export function useVoiceAssistant() {
       abortRef.current?.abort();
       if (silenceTimerRef.current) {
         clearTimeout(silenceTimerRef.current);
+      }
+      if (wakeRetryTimerRef.current) {
+        clearTimeout(wakeRetryTimerRef.current);
+        wakeRetryTimerRef.current = null;
       }
     };
   }, []);
@@ -566,17 +876,23 @@ export function useVoiceAssistant() {
     turnLanguageRef.current = '';
     assistantSpeakingRef.current = false;
     discardStopFinalRef.current = false;
+    cancelCue();
+    wakeSessionRef.current = false;
+    setWakeListening(false);
+    stopWake();
     stopBargeInMonitor();
     if (ttsSpeaking) {
       stopTts();
     }
     await startSpeech({continuous: true, ...languageOptionsRef.current});
   }, [
+    cancelCue,
     cancelPending,
     clearSilenceTimer,
     startSpeech,
     stopBargeInMonitor,
     stopTts,
+    stopWake,
     ttsSpeaking,
   ]);
 
@@ -640,6 +956,7 @@ export function useVoiceAssistant() {
   );
 
   const stop = useCallback(() => {
+    cancelCue();
     handsFreeRef.current = false;
     setHandsFree(false);
     setAwaitingSpeech(false);
@@ -664,6 +981,7 @@ export function useVoiceAssistant() {
 
     flushPending();
   }, [
+    cancelCue,
     cancelPending,
     clearSilenceTimer,
     flushPending,
@@ -683,17 +1001,17 @@ export function useVoiceAssistant() {
       return;
     }
 
-    const active = speechActive || speechStatus === 'processing';
+    const speechBusy = speechActive || speechStatus === 'processing';
 
     // `handsFreeRef` also covers the short gap between the recogniser's final
     // and its automatic restart, where no session is active yet. Without it, a
     // tap in that gap would discard untransmitted text and start over.
-    if (active || handsFreeRef.current) {
+    if (speechBusy || handsFreeRef.current) {
       handsFreeRef.current = false;
       setHandsFree(false);
       clearSilenceTimer();
 
-      if (active) {
+      if (speechBusy) {
         awaitingFinalRef.current = true;
         stopSpeech();
         return;
@@ -721,6 +1039,7 @@ export function useVoiceAssistant() {
   ]);
 
   const clearConversation = useCallback(() => {
+    cancelCue();
     handsFreeRef.current = false;
     setHandsFree(false);
     setAwaitingSpeech(false);
@@ -743,6 +1062,7 @@ export function useVoiceAssistant() {
     }
     clearSpeech();
   }, [
+    cancelCue,
     cancelPending,
     clearSilenceTimer,
     clearSpeech,
@@ -752,8 +1072,17 @@ export function useVoiceAssistant() {
   ]);
 
   const error = speechError ?? assistantError ?? ttsError;
+  const waitingForWake =
+    active &&
+    wakeEnabled &&
+    wakeListening &&
+    !handsFree &&
+    !thinking &&
+    !ttsSpeaking &&
+    !awaitingSpeech &&
+    !cueActive;
 
-  const phase: AssistantPhase = ttsSpeaking
+  const phase: AssistantPhase = ttsSpeaking || cueActive
     ? 'speaking'
     : thinking
       ? 'thinking'
@@ -761,7 +1090,9 @@ export function useVoiceAssistant() {
         ? 'error'
         : speechActive || speechStatus === 'processing' || handsFree
           ? 'listening'
-          : 'idle';
+          : waitingForWake
+            ? 'waiting'
+            : 'idle';
 
   const languageNote = detectedLanguageTag
     ? `${languageLabel(detectedLanguageTag) || detectedLanguageTag} detected`
@@ -778,6 +1109,10 @@ export function useVoiceAssistant() {
     thinking,
     handsFree,
     awaitingSpeech,
+    wakeEnabled,
+    setWakeEnabled,
+    wakeListening,
+    waitingForWake,
     startListening,
     toggleMic,
     stop,

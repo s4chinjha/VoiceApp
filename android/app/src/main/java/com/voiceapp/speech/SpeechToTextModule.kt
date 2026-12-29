@@ -55,6 +55,8 @@ class SpeechToTextModule(reactContext: ReactApplicationContext) :
 
     override fun cancelBargeIn() = manager.cancelBargeIn()
 
+    override fun cancelWake() = manager.cancelWake()
+
     override fun invalidate() {
         reactApplicationContext.removeLifecycleEventListener(this)
         manager.release()

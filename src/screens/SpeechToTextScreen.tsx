@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import {StyleSheet, Switch, Text, View} from 'react-native';
+import {useIsFocused} from '@react-navigation/native';
 import {Screen} from '../components/Screen';
 import {StatusPill, type Tone} from '../components/StatusPill';
 import {MicrophoneButton} from '../components/MicrophoneButton';
@@ -18,6 +19,7 @@ import {colors, fontSize, radius, spacing} from '../theme/theme';
 
 const PHASE_TONE: Record<AssistantPhase, Tone> = {
   idle: 'neutral',
+  waiting: 'neutral',
   listening: 'active',
   thinking: 'warning',
   speaking: 'success',
@@ -25,7 +27,8 @@ const PHASE_TONE: Record<AssistantPhase, Tone> = {
 };
 
 export function SpeechToTextScreen() {
-  const assistant = useVoiceAssistant();
+  const isFocused = useIsFocused();
+  const assistant = useVoiceAssistant({focused: isFocused});
   const {speech, tts, phase, reply, error, thinking} = assistant;
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -58,6 +61,12 @@ export function SpeechToTextScreen() {
     tts.speaking;
   const canClear = Boolean(speech.transcript || speech.partialText || reply || error);
 
+  const wakeDetail = !assistant.wakeEnabled
+    ? 'Off — tap Mic to ask.'
+    : assistant.wakeListening
+      ? 'Listening for “Jarvis”.'
+      : 'Say “Jarvis” to start a question.';
+
   const micLabel = tts.speaking
     ? 'Interrupt'
     : thinking
@@ -84,6 +93,20 @@ export function SpeechToTextScreen() {
         onChange={assistant.changeLanguageMode}
         note={assistant.languageNote}
       />
+
+      <View style={styles.wakeRow}>
+        <View style={styles.wakeText}>
+          <Text style={styles.wakeTitle}>Wake word: Jarvis</Text>
+          <Text style={styles.wakeSubtitle}>{wakeDetail}</Text>
+        </View>
+        <Switch
+          accessibilityLabel="Wake word Jarvis"
+          value={assistant.wakeEnabled}
+          onValueChange={assistant.setWakeEnabled}
+          trackColor={{false: colors.borderStrong, true: colors.primary}}
+          thumbColor={colors.white}
+        />
+      </View>
 
       <View style={styles.transcriptBox}>
         {speech.transcript || speech.partialText ? (
@@ -159,6 +182,26 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: fontSize.xl,
     fontWeight: '600',
+  },
+  wakeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  wakeText: {
+    flex: 1,
+    gap: 2,
+  },
+  wakeTitle: {
+    color: colors.text,
+    fontSize: fontSize.md,
+    fontWeight: '600',
+  },
+  wakeSubtitle: {
+    color: colors.textMuted,
+    fontSize: fontSize.sm,
+    lineHeight: 18,
   },
   transcriptBox: {
     backgroundColor: colors.surface,

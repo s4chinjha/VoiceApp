@@ -5,6 +5,7 @@
  */
 export type AssistantPhase =
   | 'idle'
+  | 'waiting'
   | 'listening'
   | 'thinking'
   | 'speaking'
@@ -12,6 +13,7 @@ export type AssistantPhase =
 
 export const ASSISTANT_PHASE_LABEL: Record<AssistantPhase, string> = {
   idle: 'Ready',
+  waiting: 'Say Jarvis',
   listening: 'Listening',
   thinking: 'Thinking',
   speaking: 'Speaking',
