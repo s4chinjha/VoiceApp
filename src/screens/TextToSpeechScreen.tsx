@@ -14,6 +14,7 @@ import {ProgressBar} from '../components/ProgressBar';
 import {useTextToSpeech} from '../hooks/useTextToSpeech';
 import {DEFAULT_SAMPLE_TEXT} from '../types/tts';
 import {readClipboard} from '../utils/clipboard';
+import {buildEngineOptions} from '../utils/ttsEngines';
 import {colors, fontSize, spacing} from '../theme/theme';
 
 const MAX_TEXT_LENGTH = 5000;
@@ -37,15 +38,8 @@ export function TextToSpeechScreen() {
   );
 
   const engineOptions = useMemo(
-    () => [
-      {value: '', label: 'System default engine', sublabel: tts.init?.engineName ?? ''},
-      ...tts.engines.map(engine => ({
-        value: engine.name,
-        label: engine.label || engine.name,
-        sublabel: engine.name,
-      })),
-    ],
-    [tts.engines, tts.init?.engineName],
+    () => buildEngineOptions(tts.engines),
+    [tts.engines],
   );
 
   const handlePaste = async () => {

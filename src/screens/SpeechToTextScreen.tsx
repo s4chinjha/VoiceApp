@@ -7,7 +7,6 @@ import {MicrophoneButton} from '../components/MicrophoneButton';
 import {ErrorBanner} from '../components/ErrorBanner';
 import {ProgressBar} from '../components/ProgressBar';
 import {Button} from '../components/Button';
-import {LanguageChips} from '../components/LanguageChips';
 import {useVoiceAssistant} from '../hooks/useVoiceAssistant';
 import {
   ASSISTANT_PHASE_LABEL,
@@ -86,13 +85,6 @@ export function SpeechToTextScreen() {
           tone={PHASE_TONE[phase]}
         />
       </View>
-
-      <LanguageChips
-        options={assistant.languageOptions}
-        value={assistant.languageMode}
-        onChange={assistant.changeLanguageMode}
-        note={assistant.languageNote}
-      />
 
       <View style={styles.wakeRow}>
         <View style={styles.wakeText}>

@@ -1,24 +1,11 @@
 /**
  * Language choice for a conversation.
  *
- * `auto` is only offered on Android 14+, where the recogniser can report the
- * spoken language itself. Below that the user picks English or Hindi and the
- * same tag is used for recognition and for the spoken reply.
+ * `auto` is used on Android 14+, where the recogniser can report the spoken
+ * language itself. Below that the device language is used for recognition and
+ * for the spoken reply.
  */
 export type LanguageMode = 'auto' | 'en-IN' | 'hi-IN';
-
-export type LanguageOption = {
-  mode: LanguageMode;
-  label: string;
-  /** Shown in the picker; empty for automatic detection. */
-  detail: string;
-};
-
-export const LANGUAGE_OPTIONS: ReadonlyArray<LanguageOption> = [
-  {mode: 'auto', label: 'Auto', detail: 'Hindi and English'},
-  {mode: 'en-IN', label: 'English', detail: 'en-IN'},
-  {mode: 'hi-IN', label: 'हिन्दी', detail: 'hi-IN'},
-];
 
 /** Android 14 exposes SpeechRecognizer.DETECTED_LANGUAGE. */
 export const LANGUAGE_DETECTION_API = 34;
@@ -71,15 +58,6 @@ export function resolveLanguageMode(
     return 'auto';
   }
   return defaultLanguageMode(deviceLanguageTag, detectionSupported);
-}
-
-/** The options the screen shows: `Auto` only where detection exists. */
-export function visibleLanguageOptions(
-  detectionSupported: boolean,
-): ReadonlyArray<LanguageOption> {
-  return detectionSupported
-    ? LANGUAGE_OPTIONS
-    : LANGUAGE_OPTIONS.filter(option => option.mode !== 'auto');
 }
 
 /**

@@ -4,11 +4,9 @@ import {ChatError, streamChat} from '../api/chat';
 import type {AssistantPhase} from '../types/assistant';
 import type {SpeechStatus} from '../types/speech';
 import {
-  languageLabel,
   recognitionOptions,
   resolveLanguageMode,
   supportsLanguageDetection,
-  visibleLanguageOptions,
   voiceLanguageTag,
   type LanguageMode,
   type RecognitionOptions,
@@ -68,8 +66,6 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
   const [thinking, setThinking] = useState(false);
   const [handsFree, setHandsFree] = useState(false);
   const [awaitingSpeech, setAwaitingSpeech] = useState(false);
-  const [requestedMode, setRequestedMode] = useState<LanguageMode | null>(null);
-  const [detectedLanguageTag, setDetectedLanguageTag] = useState('');
 
   // In-app wake word: on by default while the Assistant tab is focused and
   // the app is in the foreground.
@@ -184,11 +180,10 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
   // ---------------------------------------------------------------- language
 
   const detectionSupported = supportsLanguageDetection(speech.capabilities?.apiLevel);
-  // Before the capabilities arrive, assume detection exists so the picker does
-  // not flash from English to Auto on Android 14+.
-  const showAuto = speech.capabilities === null || detectionSupported;
+  // No picker is shown. Android 14+ uses automatic Hindi/English detection and
+  // older devices fall back to the device language.
   const languageMode: LanguageMode = resolveLanguageMode(
-    requestedMode,
+    null,
     speech.effectiveLanguage,
     detectionSupported,
     speech.capabilities !== null,
@@ -215,11 +210,6 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
   useEffect(() => {
     languageOptionsRef.current = languageOptions;
   }, [languageOptions]);
-
-  const visibleLanguages = useMemo(
-    () => visibleLanguageOptions(showAuto),
-    [showAuto],
-  );
 
   const cancelPending = useCallback(() => {
     const controller = abortRef.current;
@@ -462,7 +452,6 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
           }
           if (activity.languageTag) {
             turnLanguageRef.current = activity.languageTag;
-            setDetectedLanguageTag(activity.languageTag);
           }
           partialRef.current = '';
 
@@ -613,9 +602,6 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
         activity.languageTag || languageOptionsRef.current.languageTag;
       if (question) {
         noteUtterance(question);
-        if (language) {
-          setDetectedLanguageTag(language);
-        }
       }
 
       cueSeenSpeakingRef.current = false;
@@ -907,59 +893,6 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
     await startListening();
   }, [startListening]);
 
-  /**
-   * Applies a language choice. While the loop is waiting for speech the current
-   * session is restarted so the recogniser switches immediately; during a turn
-   * the choice applies from the next turn.
-   */
-  const changeLanguageMode = useCallback(
-    (mode: LanguageMode) => {
-      if (mode === languageMode) {
-        return;
-      }
-      setRequestedMode(mode);
-
-      const next = recognitionOptions(
-        mode,
-        speech.effectiveLanguage,
-        speech.serviceLocales.map(locale => locale.tag),
-        speech.capabilities?.apiLevel,
-      );
-      languageOptionsRef.current = next;
-
-      if (
-        !handsFreeRef.current ||
-        thinking ||
-        ttsSpeaking ||
-        awaitingSpeech
-      ) {
-        return;
-      }
-
-      cancelPending();
-      clearSilenceTimer();
-      awaitingFinalRef.current = false;
-      pendingRef.current = '';
-      partialRef.current = '';
-      turnLanguageRef.current = '';
-      cancelSpeech();
-      startSpeech({continuous: true, ...next});
-    },
-    [
-      awaitingSpeech,
-      cancelPending,
-      cancelSpeech,
-      clearSilenceTimer,
-      languageMode,
-      speech.capabilities?.apiLevel,
-      speech.effectiveLanguage,
-      speech.serviceLocales,
-      startSpeech,
-      thinking,
-      ttsSpeaking,
-    ],
-  );
-
   const stop = useCallback(() => {
     cancelCue();
     handsFreeRef.current = false;
@@ -1054,7 +987,6 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
     setThinking(false);
     setReply('');
     setAssistantError(null);
-    setDetectedLanguageTag('');
     pendingRef.current = '';
     partialRef.current = '';
     turnLanguageRef.current = '';
@@ -1099,12 +1031,6 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
             ? 'waiting'
             : 'idle';
 
-  const languageNote = detectedLanguageTag
-    ? `${languageLabel(detectedLanguageTag) || detectedLanguageTag} detected`
-    : languageMode === 'auto'
-      ? 'Detects Hindi and English'
-      : '';
-
   return {
     speech,
     tts,
@@ -1123,11 +1049,6 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
     stop,
     clearConversation,
     ttsProgress,
-    languageMode,
-    languageOptions: visibleLanguages,
-    languageNote,
-    detectionSupported,
-    changeLanguageMode,
   };
 }
 

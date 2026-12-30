@@ -7,7 +7,6 @@ import {
   recognitionTag,
   resolveLanguageMode,
   supportsLanguageDetection,
-  visibleLanguageOptions,
   voiceLanguageTag,
 } from '../src/utils/language';
 
@@ -60,17 +59,6 @@ describe('resolveLanguageMode', () => {
   it('keeps an explicit choice', () => {
     expect(resolveLanguageMode('hi-IN', 'en-IN', false, true)).toBe('hi-IN');
     expect(resolveLanguageMode('en-IN', 'hi-IN', true, true)).toBe('en-IN');
-  });
-});
-
-describe('visibleLanguageOptions', () => {  it('hides Auto without detection', () => {
-    const modes = visibleLanguageOptions(false).map(option => option.mode);
-    expect(modes).toEqual(['en-IN', 'hi-IN']);
-  });
-
-  it('offers Auto with detection', () => {
-    const modes = visibleLanguageOptions(true).map(option => option.mode);
-    expect(modes).toEqual(['auto', 'en-IN', 'hi-IN']);
   });
 });
 
