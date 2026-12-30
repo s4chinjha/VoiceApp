@@ -25,7 +25,7 @@ const native = (TurboModuleRegistry.getEnforcing as jest.Mock).mock.results[0]
   .value as Record<string, jest.Mock>;
 const addListener = DeviceEventEmitter.addListener as jest.Mock;
 
-describe('speech-to-text package facade', () => {
+describe('voicex-speech-to-text package facade', () => {
   beforeEach(() => {
     addListener.mockReset();
     Object.values(native).forEach(mock => mock.mockReset());

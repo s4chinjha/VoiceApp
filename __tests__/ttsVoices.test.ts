@@ -1,4 +1,4 @@
-import type {TtsVoice} from 'react-native-native-text-to-speech';
+import type {TtsVoice} from 'voicex-text-to-speech';
 import {
   chooseVoice,
   languageVoiceKey,

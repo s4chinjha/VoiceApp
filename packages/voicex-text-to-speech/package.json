@@ -1,5 +1,5 @@
 {
-  "name": "react-native-native-text-to-speech",
+  "name": "voicex-text-to-speech",
   "version": "0.1.0",
   "description": "Android text-to-speech TurboModule for React Native with engine, language, and voice discovery.",
   "main": "src/index.ts",
@@ -16,7 +16,7 @@
   "keywords": [
     "react-native",
     "android",
-    "text-to-speech",
+    "voicex-text-to-speech",
     "tts",
     "turbo-module"
   ],

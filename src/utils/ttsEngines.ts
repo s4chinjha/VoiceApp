@@ -1,4 +1,4 @@
-import type {TtsEngine} from 'react-native-native-text-to-speech';
+import type {TtsEngine} from 'voicex-text-to-speech';
 
 export type EngineOption = {
   value: string;

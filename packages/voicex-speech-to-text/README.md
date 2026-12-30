@@ -1,4 +1,4 @@
-# react-native-native-speech-to-text
+# voicex-speech-to-text
 
 Android speech recognition TurboModule for React Native. It wraps
 `android.speech.SpeechRecognizer` with a typed JavaScript API, continuous
@@ -17,7 +17,7 @@ does not depend on a backend.
 ## Installation
 
 ```bash
-npm install react-native-native-speech-to-text
+npm install voicex-speech-to-text
 cd android
 ./gradlew assembleDebug
 ```
@@ -38,7 +38,7 @@ import {
   SpeechToText,
   SpeechEvents,
   onSpeechEvent,
-} from 'react-native-native-speech-to-text';
+} from 'voicex-speech-to-text';
 
 const capabilities = await SpeechToText.getCapabilities();
 
@@ -137,8 +137,8 @@ together.
 From the workspace root:
 
 ```bash
-npx jest packages/react-native-native-speech-to-text/__tests__/SpeechToText.test.ts --runInBand
-cd android && ./gradlew :react-native-native-speech-to-text:compileDebugKotlin
+npx jest packages/voicex-speech-to-text/__tests__/SpeechToText.test.ts --runInBand
+cd android && ./gradlew :voicex-speech-to-text:compileDebugKotlin
 ```
 
 The Gradle build runs Codegen and compiles the Kotlin module against the

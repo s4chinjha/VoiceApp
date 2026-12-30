@@ -11,7 +11,7 @@ import {
   type TtsProgressPayload,
   type TtsUtterancePayload,
   type TtsVoice,
-} from 'react-native-native-text-to-speech';
+} from 'voicex-text-to-speech';
 import {ratio} from '../utils/numbers';
 import {splitForSpeech} from '../utils/text';
 import {chooseVoice, languageVoiceKey} from '../utils/ttsVoices';

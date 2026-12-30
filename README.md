@@ -20,8 +20,8 @@ Verified on this machine:
 - Both package Codegen configs ran against their spec files and produced
   `com.nativespeech.stt.specs.NativeSpeechToTextSpec` and
   `com.nativespeech.tts.specs.NativeTextToSpeechSpec` successfully.
-  `:react-native-native-speech-to-text:compileDebugKotlin` and
-  `:react-native-native-text-to-speech:compileDebugKotlin` both passed.
+  `:voicex-speech-to-text:compileDebugKotlin` and
+  `:voicex-text-to-speech:compileDebugKotlin` both passed.
 - `tsc --noEmit` passed with zero errors, using the real React Navigation 7.5.3 /
   7.22.1 type declarations.
 - The unit tests passed (`108 passed` in 13 suites): the pure utility modules, the
@@ -231,7 +231,7 @@ VoiceApp/
 │   ├── chat.test.ts                # chat and stream clients, network mocked
 │   └── speechPackageCoordination.test.tsx  # beforeCapture ordering
 ├── packages/
-│   ├── react-native-native-speech-to-text/
+│   ├── voicex-speech-to-text/
 │   │   ├── package.json            # codegenConfig: NativeSpeechToTextSpecs
 │   │   ├── README.md
 │   │   ├── LICENSE
@@ -250,7 +250,7 @@ VoiceApp/
 │   │               ├── SpeechRecognizerManager.kt
 │   │               ├── SpeechToTextModule.kt
 │   │               └── SpeechPackage.kt
-│   └── react-native-native-text-to-speech/
+│   └── voicex-text-to-speech/
 │       ├── package.json            # codegenConfig: NativeTextToSpeechSpecs
 │       ├── README.md
 │       ├── LICENSE
@@ -895,8 +895,8 @@ Runtime:
 - `@react-navigation/bottom-tabs` 7.22.1
 - `react-native-screens` 4.31.0
 - `react-native-safe-area-context` 5.11.1
-- `react-native-native-speech-to-text` 0.1.0 (local workspace)
-- `react-native-native-text-to-speech` 0.1.0 (local workspace)
+- `voicex-speech-to-text` 0.1.0 (local workspace)
+- `voicex-text-to-speech` 0.1.0 (local workspace)
 
 The two speech packages live under `packages/` and are linked by npm workspaces;
 they are not published to the npm registry yet.

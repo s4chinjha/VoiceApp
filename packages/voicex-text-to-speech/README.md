@@ -1,4 +1,4 @@
-# react-native-native-text-to-speech
+# voicex-text-to-speech
 
 Android text-to-speech TurboModule for React Native. It wraps
 `android.speech.tts.TextToSpeech` with a typed JavaScript API for engine,
@@ -17,7 +17,7 @@ does not depend on a backend or on any speech-recognition package.
 ## Installation
 
 ```bash
-npm install react-native-native-text-to-speech
+npm install voicex-text-to-speech
 cd android
 ./gradlew assembleDebug
 ```
@@ -37,7 +37,7 @@ import {
   TextToSpeech,
   TtsEvents,
   onTtsEvent,
-} from 'react-native-native-text-to-speech';
+} from 'voicex-text-to-speech';
 
 const subscription = onTtsEvent<{utteranceId: string}>(
   TtsEvents.completed,
@@ -139,8 +139,8 @@ monitor.
 From the workspace root:
 
 ```bash
-npx jest packages/react-native-native-text-to-speech/__tests__/TextToSpeech.test.ts --runInBand
-cd android && ./gradlew :react-native-native-text-to-speech:compileDebugKotlin
+npx jest packages/voicex-text-to-speech/__tests__/TextToSpeech.test.ts --runInBand
+cd android && ./gradlew :voicex-text-to-speech:compileDebugKotlin
 ```
 
 The Gradle build runs Codegen and compiles the Kotlin module against the

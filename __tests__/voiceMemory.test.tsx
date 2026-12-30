@@ -1,7 +1,7 @@
 import React from 'react';
 import TestRenderer, {act} from 'react-test-renderer';
 
-jest.mock('react-native-native-text-to-speech', () => ({
+jest.mock('voicex-text-to-speech', () => ({
   TextToSpeech: {
     initialize: jest.fn(),
     getEngines: jest.fn(),
@@ -28,7 +28,7 @@ jest.mock('react-native-native-text-to-speech', () => ({
   onTtsEvent: jest.fn(() => ({remove: jest.fn()})),
 }));
 
-import {TextToSpeech} from 'react-native-native-text-to-speech';
+import {TextToSpeech} from 'voicex-text-to-speech';
 import {useTextToSpeech} from '../src/hooks/useTextToSpeech';
 
 const native = TextToSpeech as unknown as Record<string, jest.Mock>;

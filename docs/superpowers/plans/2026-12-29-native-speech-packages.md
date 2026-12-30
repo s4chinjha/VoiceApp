@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Package names are exactly `react-native-native-speech-to-text` and `react-native-native-text-to-speech`; both start at version `0.1.0`.
+- Package names are exactly `voicex-speech-to-text` and `voicex-text-to-speech`; both start at version `0.1.0`.
 - Keep native TurboModule names `NativeSpeechToText` and `NativeTextToSpeech`, all existing JS event names, error codes, method signatures, payload shapes, and Android error behavior unchanged.
 - Both packages are independent: no package imports or depends on the other package or the Go backend.
 - Android only for this extraction; no iOS implementation, no native rewrite beyond package moves and removing cross-package arbitration.
@@ -34,17 +34,17 @@
 ### Task 1: Workspace and speech-to-text JS package
 
 **Files:**
-- Create: `packages/react-native-native-speech-to-text/package.json`
-- Create: `packages/react-native-native-speech-to-text/src/NativeSpeechToText.ts`
-- Create: `packages/react-native-native-speech-to-text/src/SpeechToText.ts`
-- Create: `packages/react-native-native-speech-to-text/src/index.ts`
-- Create: `packages/react-native-native-speech-to-text/__tests__/SpeechToText.test.ts`
-- Modify: `package.json` (workspaces and dependency on `react-native-native-speech-to-text`)
+- Create: `packages/voicex-speech-to-text/package.json`
+- Create: `packages/voicex-speech-to-text/src/NativeSpeechToText.ts`
+- Create: `packages/voicex-speech-to-text/src/SpeechToText.ts`
+- Create: `packages/voicex-speech-to-text/src/index.ts`
+- Create: `packages/voicex-speech-to-text/__tests__/SpeechToText.test.ts`
+- Modify: `package.json` (workspaces and dependency on `voicex-speech-to-text`)
 - Modify: `package-lock.json` via `npm install`
 - Modify: `.gitignore` (package Android build output)
 
 **Interfaces:**
-- Produces: `SpeechToText`, `SpeechEvents`, `onSpeechEvent`, and exported STT types from `react-native-native-speech-to-text`.
+- Produces: `SpeechToText`, `SpeechEvents`, `onSpeechEvent`, and exported STT types from `voicex-speech-to-text`.
 - Produces: `codegenConfig` `NativeSpeechToTextSpecs` with `jsSrcsDir: "src"` and Java package `com.nativespeech.stt.specs`.
 
 - [ ] **Step 1: Write the failing facade test**
@@ -53,7 +53,7 @@ Test that `SpeechEvents` keeps the eight existing event names, `onSpeechEvent` s
 
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `npx jest packages/react-native-native-speech-to-text/__tests__/SpeechToText.test.ts --runInBand`
+Run: `npx jest packages/voicex-speech-to-text/__tests__/SpeechToText.test.ts --runInBand`
 
 Expected: fail because the package source does not exist.
 
@@ -63,19 +63,19 @@ Move the existing spec and facade into the package, export them from `src/index.
 
 - [ ] **Step 4: Run the test and install workspaces**
 
-Run: `npm install`, then `npx jest packages/react-native-native-speech-to-text/__tests__/SpeechToText.test.ts --runInBand`
+Run: `npm install`, then `npx jest packages/voicex-speech-to-text/__tests__/SpeechToText.test.ts --runInBand`
 
 Expected: test passes.
 
 ### Task 2: Speech-to-text Android library
 
 **Files:**
-- Create: `packages/react-native-native-speech-to-text/android/build.gradle`
-- Create: `packages/react-native-native-speech-to-text/android/src/main/AndroidManifest.xml`
-- Create: `packages/react-native-native-speech-to-text/android/src/main/java/com/nativespeech/stt/SpeechRecognizerManager.kt`
-- Create: `packages/react-native-native-speech-to-text/android/src/main/java/com/nativespeech/stt/SpeechToTextModule.kt`
-- Create: `packages/react-native-native-speech-to-text/android/src/main/java/com/nativespeech/stt/SpeechPackage.kt`
-- Create: `packages/react-native-native-speech-to-text/android/src/main/java/com/nativespeech/stt/AudioSessionCoordinator.kt`
+- Create: `packages/voicex-speech-to-text/android/build.gradle`
+- Create: `packages/voicex-speech-to-text/android/src/main/AndroidManifest.xml`
+- Create: `packages/voicex-speech-to-text/android/src/main/java/com/nativespeech/stt/SpeechRecognizerManager.kt`
+- Create: `packages/voicex-speech-to-text/android/src/main/java/com/nativespeech/stt/SpeechToTextModule.kt`
+- Create: `packages/voicex-speech-to-text/android/src/main/java/com/nativespeech/stt/SpeechPackage.kt`
+- Create: `packages/voicex-speech-to-text/android/src/main/java/com/nativespeech/stt/AudioSessionCoordinator.kt`
 
 **Interfaces:**
 - Consumes: generated `com.nativespeech.stt.specs.NativeSpeechToTextSpec` from `NativeSpeechToText.ts`.
@@ -91,23 +91,23 @@ Use the React Native library plugin pattern (`com.android.library`, conditional 
 
 - [ ] **Step 3: Build the STT library module**
 
-Run: `cd android && ./gradlew :react-native-native-speech-to-text:compileDebugKotlin`
+Run: `cd android && ./gradlew :voicex-speech-to-text:compileDebugKotlin`
 
 Expected: Codegen generates `NativeSpeechToTextSpec.java`, Kotlin compiles, and the task succeeds.
 
 ### Task 3: Text-to-speech JS package
 
 **Files:**
-- Create: `packages/react-native-native-text-to-speech/package.json`
-- Create: `packages/react-native-native-text-to-speech/src/NativeTextToSpeech.ts`
-- Create: `packages/react-native-native-text-to-speech/src/TextToSpeech.ts`
-- Create: `packages/react-native-native-text-to-speech/src/index.ts`
-- Create: `packages/react-native-native-text-to-speech/__tests__/TextToSpeech.test.ts`
-- Modify: `package.json` (dependency on `react-native-native-text-to-speech`)
+- Create: `packages/voicex-text-to-speech/package.json`
+- Create: `packages/voicex-text-to-speech/src/NativeTextToSpeech.ts`
+- Create: `packages/voicex-text-to-speech/src/TextToSpeech.ts`
+- Create: `packages/voicex-text-to-speech/src/index.ts`
+- Create: `packages/voicex-text-to-speech/__tests__/TextToSpeech.test.ts`
+- Modify: `package.json` (dependency on `voicex-text-to-speech`)
 - Modify: `package-lock.json` via `npm install`
 
 **Interfaces:**
-- Produces: `TextToSpeech`, `TtsEvents`, `onTtsEvent`, and exported TTS types from `react-native-native-text-to-speech`.
+- Produces: `TextToSpeech`, `TtsEvents`, `onTtsEvent`, and exported TTS types from `voicex-text-to-speech`.
 - Produces: `codegenConfig` `NativeTextToSpeechSpecs` with `jsSrcsDir: "src"` and Java package `com.nativespeech.tts.specs`.
 
 - [ ] **Step 1: Write the failing facade test**
@@ -116,7 +116,7 @@ Test that all seven event names are unchanged, `onTtsEvent` subscribes through `
 
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `npx jest packages/react-native-native-text-to-speech/__tests__/TextToSpeech.test.ts --runInBand`
+Run: `npx jest packages/voicex-text-to-speech/__tests__/TextToSpeech.test.ts --runInBand`
 
 Expected: fail because the package source does not exist.
 
@@ -126,18 +126,18 @@ Keep the exact spec/facade contract and export all types from `src/index.ts`. Ad
 
 - [ ] **Step 4: Run the test to verify it passes**
 
-Run: `npx jest packages/react-native-native-text-to-speech/__tests__/TextToSpeech.test.ts --runInBand`
+Run: `npx jest packages/voicex-text-to-speech/__tests__/TextToSpeech.test.ts --runInBand`
 
 Expected: test passes.
 
 ### Task 4: Text-to-speech Android library
 
 **Files:**
-- Create: `packages/react-native-native-text-to-speech/android/build.gradle`
-- Create: `packages/react-native-native-text-to-speech/android/src/main/AndroidManifest.xml`
-- Create: `packages/react-native-native-text-to-speech/android/src/main/java/com/nativespeech/tts/TextToSpeechManager.kt`
-- Create: `packages/react-native-native-text-to-speech/android/src/main/java/com/nativespeech/tts/TextToSpeechModule.kt`
-- Create: `packages/react-native-native-text-to-speech/android/src/main/java/com/nativespeech/tts/TtsPackage.kt`
+- Create: `packages/voicex-text-to-speech/android/build.gradle`
+- Create: `packages/voicex-text-to-speech/android/src/main/AndroidManifest.xml`
+- Create: `packages/voicex-text-to-speech/android/src/main/java/com/nativespeech/tts/TextToSpeechManager.kt`
+- Create: `packages/voicex-text-to-speech/android/src/main/java/com/nativespeech/tts/TextToSpeechModule.kt`
+- Create: `packages/voicex-text-to-speech/android/src/main/java/com/nativespeech/tts/TtsPackage.kt`
 
 **Interfaces:**
 - Consumes: generated `com.nativespeech.tts.specs.NativeTextToSpeechSpec` from `NativeTextToSpeech.ts`.
@@ -153,7 +153,7 @@ Use the same library Gradle pattern as STT and include the TTS_SERVICE query in 
 
 - [ ] **Step 3: Build the TTS library module**
 
-Run: `cd android && ./gradlew :react-native-native-text-to-speech:compileDebugKotlin`
+Run: `cd android && ./gradlew :voicex-text-to-speech:compileDebugKotlin`
 
 Expected: Codegen generates `NativeTextToSpeechSpec.java`, Kotlin compiles, and the task succeeds.
 
@@ -218,10 +218,10 @@ Expected: both commands succeed.
 ### Task 6: Package documentation and publication readiness
 
 **Files:**
-- Create: `packages/react-native-native-speech-to-text/README.md`
-- Create: `packages/react-native-native-speech-to-text/LICENSE`
-- Create: `packages/react-native-native-text-to-speech/README.md`
-- Create: `packages/react-native-native-text-to-speech/LICENSE`
+- Create: `packages/voicex-speech-to-text/README.md`
+- Create: `packages/voicex-speech-to-text/LICENSE`
+- Create: `packages/voicex-text-to-speech/README.md`
+- Create: `packages/voicex-text-to-speech/LICENSE`
 - Modify: `README.md`
 
 **Interfaces:**
@@ -237,7 +237,7 @@ Describe the new workspace layout, app imports, app-level audio coordination, an
 
 - [ ] **Step 3: Verify package contents**
 
-Run: `npm pack --dry-run --workspace react-native-native-speech-to-text` and `npm pack --dry-run --workspace react-native-native-text-to-speech`
+Run: `npm pack --dry-run --workspace voicex-speech-to-text` and `npm pack --dry-run --workspace voicex-text-to-speech`
 
 Expected: tarballs include `src`, `android`, README, LICENSE, and package.json; no tests or Android build output.
 

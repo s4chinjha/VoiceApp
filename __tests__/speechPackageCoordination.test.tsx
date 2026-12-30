@@ -1,7 +1,7 @@
 import React from 'react';
 import TestRenderer, {act} from 'react-test-renderer';
 import {PermissionsAndroid} from 'react-native';
-import {SpeechToText} from 'react-native-native-speech-to-text';
+import {SpeechToText} from 'voicex-speech-to-text';
 import {useSpeechToText} from '../src/hooks/useSpeechToText';
 
 jest.mock('react-native', () => ({
@@ -33,7 +33,7 @@ jest.mock('react-native', () => ({
   },
 }));
 
-jest.mock('react-native-native-speech-to-text', () => ({
+jest.mock('voicex-speech-to-text', () => ({
   SpeechEvents: {
     ready: 'SpeechToText:onSpeechStart',
     volume: 'SpeechToText:onVolumeChanged',

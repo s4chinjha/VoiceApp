@@ -10,7 +10,7 @@ import {
   type SpeechLocale,
   type SpeechPartialResultPayload,
   type SpeechVolumePayload,
-} from 'react-native-native-speech-to-text';
+} from 'voicex-speech-to-text';
 import type {SpeechStatus} from '../types/speech';
 
 function describeSpeechError(error: unknown): string {
