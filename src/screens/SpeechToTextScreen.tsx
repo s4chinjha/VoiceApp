@@ -7,6 +7,7 @@ import {MicrophoneButton} from '../components/MicrophoneButton';
 import {ErrorBanner} from '../components/ErrorBanner';
 import {ProgressBar} from '../components/ProgressBar';
 import {Button} from '../components/Button';
+import {VoiceSelector} from '../components/VoiceSelector';
 import {useVoiceAssistant} from '../hooks/useVoiceAssistant';
 import {
   ASSISTANT_PHASE_LABEL,
@@ -14,6 +15,7 @@ import {
 } from '../types/assistant';
 import {copyToClipboard} from '../utils/clipboard';
 import {clamp} from '../utils/numbers';
+import {voicePreviewSample} from '../utils/ttsVoices';
 import {colors, fontSize, radius, spacing} from '../theme/theme';
 
 const PHASE_TONE: Record<AssistantPhase, Tone> = {
@@ -99,6 +101,24 @@ export function SpeechToTextScreen() {
           thumbColor={colors.white}
         />
       </View>
+
+      <VoiceSelector
+        voices={tts.voices}
+        value={tts.voiceName}
+        onChange={name => {
+          void tts.selectVoice(name);
+        }}
+        onPreview={name => {
+          void tts.preview(name, voicePreviewSample(tts.languageTag));
+        }}
+        previewingVoice={tts.previewingVoice}
+        loading={tts.voicesLoading}
+        onRefresh={() => {
+          void tts.refreshVoices();
+        }}
+        disabled={tts.initialising || (tts.speaking && !tts.previewingVoice)}
+        note="The reply uses this voice for the current language. Android does not report voice gender, so it is not shown."
+      />
 
       <View style={styles.transcriptBox}>
         {speech.transcript || speech.partialText ? (

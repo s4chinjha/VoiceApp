@@ -24,16 +24,23 @@ Verified on this machine:
   `:react-native-native-text-to-speech:compileDebugKotlin` both passed.
 - `tsc --noEmit` passed with zero errors, using the real React Navigation 7.5.3 /
   7.22.1 type declarations.
-- The unit tests passed (`100 passed` in 11 suites): the pure utility modules, the
+- The unit tests passed (`108 passed` in 13 suites): the pure utility modules, the
   wake-word parser, the sentence streamer, the server-sent-event parser, the
   chat client (with `fetch` and `XMLHttpRequest` mocked), the utterance joiner,
   the silence decision, the interruption/echo rules, the language helpers, the
-  assistant-screen check for the removed language controls, the TTS engine
-  picker helper, the two package facade suites, and the `useSpeechToText` test
-  for `beforeCapture` ordering. No network is used by the tests.
+  assistant-screen check for the removed language controls and voice preview,
+  the TTS engine picker and voice helpers, the per-language voice memory hook,
+  the two package facade suites, and the `useSpeechToText` test for
+  `beforeCapture` ordering. No network is used by the tests.
 - The Voice Assistant screen no longer renders the language chip row or the
-  detected-language note. The Text to Speech engine picker shows a separate
-  system-default row that does not repeat the current engine's package name.
+  detected-language note. It has a voice picker with preview, and remembers the
+  chosen voice per reply language while the app is running. The Text to Speech
+  engine picker shows a separate system-default row that does not repeat the
+  current engine's package name.
+- On the SM-E156B (Android 16), the Assistant screen showed the voice picker for
+  `en-IN`, the picker listed installed voices, `Preview` produced audio through
+  Google TTS, selecting `en-AU-language` updated the field, and restarting the app
+  returned to the default voice.
 - The Go backend built, its 23 tests passed, and live `POST /chat` calls returned
   English and Hindi replies from Gemini using `gemini-3.5-flash-lite`.
 - A live `POST /chat/stream` call returned Gemini's chunks incrementally; the
@@ -217,8 +224,10 @@ VoiceApp/
 │   ├── bargeIn.test.ts             # interruption / echo decisions
 │   ├── wakeWord.test.ts            # "Siri" wake-word matcher tests
 │   ├── language.test.ts            # language mode and voice-language rules
-│   ├── assistantScreen.test.tsx    # assistant-screen language controls removed
+│   ├── assistantScreen.test.tsx    # assistant-screen controls and voice preview
 │   ├── ttsEngines.test.ts          # engine picker rows
+│   ├── ttsVoices.test.ts           # voice choice and preview sample
+│   ├── voiceMemory.test.tsx        # per-language voice memory
 │   ├── chat.test.ts                # chat and stream clients, network mocked
 │   └── speechPackageCoordination.test.tsx  # beforeCapture ordering
 ├── packages/
@@ -305,6 +314,7 @@ VoiceApp/
 │   │   ├── wakeWord.ts             # "Siri" detection and trailing question
 │   │   ├── language.ts             # mode, detection and voice-language rules
 │   │   ├── ttsEngines.ts           # engine picker rows
+│   │   ├── ttsVoices.ts            # voice choice and preview sample
 │   │   └── clipboard.ts            # RN Clipboard wrapper
 │   └── theme/
 │       └── theme.ts                # colors, spacing, radii, font sizes
@@ -494,6 +504,11 @@ exposes `getDeviceLocales()` and `getSupportedLocales()` for a future screen.
   (`KEY_FEATURE_NOT_INSTALLED`).
 - `setLanguage()` returns `available`, `missing_data` or `not_supported`, which the
   UI explains instead of silently failing.
+- `setVoice()` and `previewVoice()` select a voice and play a language-appropriate
+  sample, then restore the previous voice. The Assistant screen remembers the
+  voice picked for each language while the app is running, so switching between
+  an English and a Hindi reply re-applies the matching choice. Reset on the Text
+  to Speech screen forgets those choices.
 
 Voice gender is not exposed by Android, so it is not displayed or invented.
 
@@ -579,6 +594,10 @@ cd android
 - Uses Android 14+ language detection for Hindi/English and falls back to the
   device language on older Android versions. The screen has no language row and
   does not show the detected language as text.
+- Lists the installed Android TTS voices for the current reply language. The
+  voice can be selected and previewed with a short sample; the choice is kept per
+  language while the app is running. Voice quality, network and install badges
+  come from the engine, and no gender is guessed.
 - Has a `Wake word: Siri` switch, on by default. While enabled, focused and in
   the foreground it listens for `Siri` and shows `Say Siri`. Saying `Siri`
   triggers the spoken cue `Hey`, then the question (or trailing words after
@@ -612,9 +631,9 @@ cd android
 - Explains missing service, missing permission, recogniser errors and backend
   failures.
 
-The wake switch is the only setting on this screen. On-device recognition and
-partial results keep their defaults; the module still accepts those flags if a
-later screen exposes them.
+The wake switch and the voice picker are the settings on this screen.
+On-device recognition and partial results keep their defaults; the module still
+accepts those flags if a later screen exposes them.
 
 ### Text to Speech
 
@@ -681,6 +700,10 @@ These are Android platform limits, not unfinished UI:
     token (optionally after a short greeting), not a phonetic or Hindi detector,
     and the recogniser itself restarts about every 5–6 seconds when nobody is
     speaking.
+16. **Voice choices last for the app session.** The Assistant remembers a
+    selected voice per reply language in memory, not in persistent storage, so a
+    restart returns to the engine defaults. Reset on the Text to Speech screen also
+    clears the remembered choices.
 
 ## Wake-word design and remaining always-on gap
 
@@ -800,7 +823,9 @@ Also check that the media volume is up.
 
 The engine has no Hindi voice installed, so the language switch failed and the
 previous voice was kept. Install the Hindi voice data in Android's text-to-speech
-settings (Google Text-to-Speech → Install voice data → हिन्दी).
+settings (Google Text-to-Speech → Install voice data → हिन्दी). If Hindi is
+available, pick a Hindi voice on the Assistant screen; it is remembered for the
+next Hindi reply.
 
 **It sends before I finish talking**
 

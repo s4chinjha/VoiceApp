@@ -14,6 +14,7 @@ import {
 } from 'react-native-native-text-to-speech';
 import {ratio} from '../utils/numbers';
 import {splitForSpeech} from '../utils/text';
+import {chooseVoice, languageVoiceKey} from '../utils/ttsVoices';
 
 const MAX_CHUNK = 3500;
 
@@ -92,6 +93,10 @@ export function useTextToSpeech() {
   // can finish before the next sentence arrives, so completion alone does not
   // mean the reply has finished speaking.
   const replyOpenRef = useRef(false);
+  // Voices the user picked, keyed by normalised language tag. Switching reply
+  // language restores the voice picked for that language instead of falling
+  // back to the engine default every time.
+  const rememberedVoicesRef = useRef<Record<string, string>>({});
 
   const resetChunkState = useCallback(() => {
     chunkLengthsRef.current = [];
@@ -120,14 +125,12 @@ export function useTextToSpeech() {
       try {
         const list = await TextToSpeech.getVoices(activeTag);
         setVoices(list);
-        const preferred =
-          list.find(
-            voice =>
-              voice.isDefault &&
-              voice.languageTag.toLowerCase() === activeTag.toLowerCase(),
-          ) ??
-          list.find(voice => voice.isDefault) ??
-          list[0];
+        const key = languageVoiceKey(activeTag);
+        const remembered = rememberedVoicesRef.current[key];
+        const preferred = chooseVoice(list, activeTag, remembered);
+        if (remembered && preferred?.name !== remembered) {
+          delete rememberedVoicesRef.current[key];
+        }
 
         if (preferred) {
           const selection = await TextToSpeech.setVoice(preferred.name);
@@ -275,19 +278,27 @@ export function useTextToSpeech() {
     [applyLanguage],
   );
 
-  const selectVoice = useCallback(async (name: string) => {
-    setError(null);
-    try {
-      const result = await TextToSpeech.setVoice(name);
-      if (result.success) {
-        setVoiceName(result.voiceName);
-      } else {
-        setError('The engine could not select that voice.');
+  const selectVoice = useCallback(
+    async (name: string) => {
+      setError(null);
+      try {
+        const result = await TextToSpeech.setVoice(name);
+        if (result.success) {
+          setVoiceName(result.voiceName);
+          const tag = result.languageTag || languageTag;
+          if (tag) {
+            rememberedVoicesRef.current[languageVoiceKey(tag)] =
+              result.voiceName;
+          }
+        } else {
+          setError('The engine could not select that voice.');
+        }
+      } catch (caught) {
+        setError(describeTtsError(caught));
       }
-    } catch (caught) {
-      setError(describeTtsError(caught));
-    }
-  }, []);
+    },
+    [languageTag],
+  );
 
   const refreshVoices = useCallback(async () => {
     if (!languageTag) {
@@ -418,6 +429,7 @@ export function useTextToSpeech() {
     setError(null);
     try {
       const settings = await TextToSpeech.restoreDefaults();
+      rememberedVoicesRef.current = {};
       setRate(settings.rate);
       setPitch(settings.pitch);
       if (settings.languageTag) {
